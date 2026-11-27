@@ -594,16 +594,18 @@ import { CustomRoleModal } from '../../components/custom-role-modal/custom-role-
                             <span>Edit</span>
                           </button>
 
-                          <!-- Delete account option -->
-                          <button
-                            type="button"
-                            (click)="onDeleteUser(u)"
-                            [disabled]="actionLoadingId() === u.id"
-                            class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
-                            title="Delete user from database"
-                          >
-                            <mat-icon class="!text-sm !w-4 !h-4">delete_outline</mat-icon>
-                          </button>
+                          <!-- Delete account option (hidden for Admin) -->
+                          @if (u.role !== 'admin') {
+                            <button
+                              type="button"
+                              (click)="onDeleteUser(u)"
+                              [disabled]="actionLoadingId() === u.id"
+                              class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+                              title="Delete user from database"
+                            >
+                              <mat-icon class="!text-sm !w-4 !h-4">delete_outline</mat-icon>
+                            </button>
+                          }
                         </div>
                       </td>
 
