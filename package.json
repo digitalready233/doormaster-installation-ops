@@ -23,5 +23,8 @@
     "prisma:studio": "npm --prefix backend run prisma:studio",
     "scrape:all": "npm --prefix backend run scrape:all",
     "icons:generate": "npm --prefix frontend run icons:generate"
+  },
+  "dependencies": {
+    "cross-spawn": "^8.0.0"
   }
 }

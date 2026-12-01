@@ -44,7 +44,7 @@ import {
   ɵɵgetInheritedFactory,
   ɵɵinjectAttribute,
   ɵɵstyleProp
-} from "./chunk-YD63J4DM.js";
+} from "./chunk-N5ZPR4X7.js";
 import {
   DOCUMENT,
   DestroyRef,
@@ -61,7 +61,7 @@ import {
   ɵɵdefineInjectable,
   ɵɵdefineInjector,
   ɵɵinject
-} from "./chunk-YJP4AJM7.js";
+} from "./chunk-UNRALM3K.js";
 import {
   Subject
 } from "./chunk-RSS3ODKE.js";
@@ -4720,8 +4720,6 @@ function booleanOrUrlAttribute(value) {
 }
 
 export {
-  parseCookieValue,
-  XhrFactory,
   getDOM,
   setRootDomAdapter,
   DomAdapter,
@@ -4801,6 +4799,8 @@ export {
   CommonModule,
   PRECOMMIT_HANDLER_SUPPORTED,
   PlatformNavigation,
+  parseCookieValue,
+  XhrFactory,
   NavigationAdapterForLocation,
   registerLocaleData2 as registerLocaleData,
   PLATFORM_BROWSER_ID,
@@ -4819,4 +4819,4 @@ export {
   PRECONNECT_CHECK_BLOCKLIST,
   NgOptimizedImage
 };
-//# sourceMappingURL=chunk-66PHHYVP.js.map
+//# sourceMappingURL=chunk-4DFKMMCL.js.map

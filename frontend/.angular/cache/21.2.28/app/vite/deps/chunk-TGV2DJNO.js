@@ -1,10 +1,10 @@
 import {
   BidiModule,
   Directionality
-} from "./chunk-4P2XYKXP.js";
+} from "./chunk-OX6GT3YL.js";
 import {
   isPlatformBrowser
-} from "./chunk-66PHHYVP.js";
+} from "./chunk-4DFKMMCL.js";
 import {
   ApplicationRef,
   ChangeDetectionStrategy,
@@ -44,7 +44,7 @@ import {
   ɵɵqueryRefresh,
   ɵɵstyleProp,
   ɵɵviewQuery
-} from "./chunk-YD63J4DM.js";
+} from "./chunk-N5ZPR4X7.js";
 import {
   DOCUMENT,
   DestroyRef,
@@ -58,7 +58,7 @@ import {
   untracked,
   ɵɵdefineInjectable,
   ɵɵdefineInjector
-} from "./chunk-YJP4AJM7.js";
+} from "./chunk-UNRALM3K.js";
 import {
   ConnectableObservable,
   Observable,
@@ -1525,9 +1525,9 @@ var ScrollingModule = class _ScrollingModule {
 })();
 
 export {
+  Platform,
   coerceNumberProperty,
   coerceElement,
-  Platform,
   supportsScrollBehavior,
   VIRTUAL_SCROLL_STRATEGY,
   FixedSizeVirtualScrollStrategy,
@@ -1548,4 +1548,4 @@ export {
   CdkScrollableModule,
   ScrollingModule
 };
-//# sourceMappingURL=chunk-2I7PPA6C.js.map
+//# sourceMappingURL=chunk-TGV2DJNO.js.map

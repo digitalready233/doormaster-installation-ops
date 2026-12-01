@@ -7,7 +7,7 @@ import {
   getDOM,
   parseCookieValue,
   setRootDomAdapter
-} from "./chunk-66PHHYVP.js";
+} from "./chunk-4DFKMMCL.js";
 import {
   APP_BOOTSTRAP_LISTENER,
   APP_ID,
@@ -53,7 +53,7 @@ import {
   withI18nSupport,
   withIncrementalHydration,
   ɵɵdefineNgModule
-} from "./chunk-YD63J4DM.js";
+} from "./chunk-N5ZPR4X7.js";
 import {
   DOCUMENT,
   DestroyRef,
@@ -85,7 +85,7 @@ import {
   ɵɵdefineInjectable,
   ɵɵdefineInjector,
   ɵɵinject
-} from "./chunk-YJP4AJM7.js";
+} from "./chunk-UNRALM3K.js";
 import {
   Observable,
   concatMap,
@@ -4221,7 +4221,6 @@ function provideClientHydration(...features) {
 var VERSION = new Version("21.2.25");
 
 export {
-  HttpClient,
   EventManagerPlugin,
   DomEventsPlugin,
   EVENT_MANAGER_PLUGINS,
@@ -4237,6 +4236,7 @@ export {
   provideProtractorTestingSupport,
   platformBrowser,
   BrowserModule,
+  HttpClient,
   Meta,
   Title,
   enableDebugTools,
@@ -4258,4 +4258,4 @@ export {
   provideClientHydration,
   VERSION
 };
-//# sourceMappingURL=chunk-K6PPKER6.js.map
+//# sourceMappingURL=chunk-M4LVWPJE.js.map
