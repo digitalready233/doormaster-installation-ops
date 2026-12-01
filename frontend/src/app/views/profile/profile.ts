@@ -221,25 +221,64 @@ export interface AvatarPreset {
                 ></app-phone-input>
               </div>
 
-              <!-- Avatar Photo: URL Input + 1-Click Preset Gallery -->
+              <!-- Avatar Photo: Drag & Drop Image Upload + 1-Click Preset Gallery -->
               <div class="space-y-2 pt-1">
                 <div class="flex items-center justify-between">
                   <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 font-mono">
                     User Avatar Photo
                   </label>
-                  <span class="text-[11px] text-slate-400 font-mono">Select preset or paste image link</span>
+                  <span class="text-[11px] text-slate-400 font-mono">Drag & drop image or click to browse</span>
                 </div>
 
-                <div class="relative">
-                  <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                    <mat-icon class="!text-base">image</mat-icon>
+                <input
+                  #avatarFileInput
+                  type="file"
+                  accept="image/*"
+                  class="hidden"
+                  (change)="onAvatarFileSelected($event)"
+                />
+
+                <div
+                  (click)="avatarFileInput.click()"
+                  (dragover)="onAvatarDragOver($event)"
+                  (dragleave)="onAvatarDragLeave($event)"
+                  (drop)="onAvatarDrop($event)"
+                  class="relative rounded-2xl border-2 border-dashed p-4 transition-all cursor-pointer flex items-center gap-4"
+                  [class]="isDraggingAvatar()
+                    ? 'border-emerald-500 bg-emerald-500/10 dark:bg-emerald-500/15 scale-[1.01]'
+                    : 'border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 hover:border-emerald-400 dark:hover:border-emerald-500/70'"
+                >
+                  @if (profileForm.get('avatarUrl')?.value) {
+                    <img
+                      [src]="profileForm.get('avatarUrl')?.value"
+                      alt="Selected avatar"
+                      class="w-14 h-14 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0 shadow-xs"
+                    />
+                  } @else {
+                    <div class="w-14 h-14 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                      <mat-icon class="!text-2xl">cloud_upload</mat-icon>
+                    </div>
+                  }
+
+                  <div class="flex-1 min-w-0">
+                    <p class="text-xs font-bold text-slate-800 dark:text-white">
+                      {{ isDraggingAvatar() ? 'Drop image here to set avatar' : (profileForm.get('avatarUrl')?.value ? 'Drag a new image here or click to replace' : 'Drag & drop an image here, or click to upload') }}
+                    </p>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Supports PNG, JPG, WEBP (automatically resized for fast sync)
+                    </p>
                   </div>
-                  <input 
-                    type="url" 
-                    formControlName="avatarUrl" 
-                    class="w-full pl-9 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-all" 
-                    placeholder="https://example.com/avatar.jpg"
-                  />
+
+                  @if (profileForm.get('avatarUrl')?.value) {
+                    <button
+                      type="button"
+                      (click)="$event.stopPropagation(); clearAvatar()"
+                      class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 transition-colors shrink-0 cursor-pointer"
+                      title="Remove avatar photo"
+                    >
+                      Remove
+                    </button>
+                  }
                 </div>
 
                 <!-- 1-Click Avatar Presets Palette -->
@@ -370,8 +409,90 @@ export class Profile {
     });
   }
 
+  readonly isDraggingAvatar = signal(false);
+
   selectAvatarPreset(url: string) {
     this.profileForm.patchValue({ avatarUrl: url });
+    this.profileForm.markAsDirty();
+  }
+
+  clearAvatar() {
+    this.profileForm.patchValue({ avatarUrl: '' });
+    this.profileForm.markAsDirty();
+  }
+
+  onAvatarDragOver(event: DragEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+    this.isDraggingAvatar.set(true);
+  }
+
+  onAvatarDragLeave(event: DragEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+    this.isDraggingAvatar.set(false);
+  }
+
+  onAvatarDrop(event: DragEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+    this.isDraggingAvatar.set(false);
+    const file = event.dataTransfer?.files?.[0];
+    if (file) {
+      void this.processAvatarFile(file);
+    }
+  }
+
+  onAvatarFileSelected(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (file) {
+      void this.processAvatarFile(file);
+    }
+    input.value = '';
+  }
+
+  private async processAvatarFile(file: File): Promise<void> {
+    if (!file.type.startsWith('image/')) {
+      this.alert.error('Invalid File', 'Please drop or select an image file (PNG, JPG, WEBP).');
+      return;
+    }
+
+    try {
+      const dataUrl = await this.resizeImageToDataUrl(file, 360);
+      this.profileForm.patchValue({ avatarUrl: dataUrl });
+      this.profileForm.markAsDirty();
+    } catch {
+      this.alert.error('Upload Failed', 'Could not read the selected image file.');
+    }
+  }
+
+  private resizeImageToDataUrl(file: File, maxSize: number): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Failed to read file'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Invalid image'));
+        img.onload = () => {
+          const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+          const width = Math.max(1, Math.round(img.width * scale));
+          const height = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(String(reader.result || ''));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL('image/jpeg', 0.86));
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
   }
 
   readonly registeredDate = computed(() => {
@@ -458,7 +579,7 @@ export class Profile {
 
   readonly gpsLocationSummary = computed(() => {
     const loc = this.store.myLiveLocation();
-    if (!loc) return 'Accra Atelier Corridor (Standby)';
+    if (!loc) return 'Accra Operations Corridor (Standby)';
     if (loc.status !== 'online') return 'Offline Standby';
     return `${loc.latitude.toFixed(4)}, ${loc.longitude.toFixed(4)} · ${loc.speedKmh !== null ? loc.speedKmh + ' km/h' : 'Stationary'}`;
   });

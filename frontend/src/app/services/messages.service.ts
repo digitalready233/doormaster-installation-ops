@@ -24,6 +24,17 @@ export interface ChatReaction {
   userName: string;
 }
 
+export interface ChatCallLog {
+  callId: string;
+  mediaType: 'audio' | 'video';
+  status: 'answered' | 'missed' | 'declined' | 'cancelled' | 'busy';
+  durationSec?: number;
+  callerId: string;
+  callerName: string;
+  calleeId: string;
+  calleeName: string;
+}
+
 export interface ChatMessage {
   id: string;
   senderId: string;
@@ -37,6 +48,7 @@ export interface ChatMessage {
   jobId?: string | null;
   attachments?: ChatAttachment[];
   location?: ChatLocationShare | null;
+  callLog?: ChatCallLog | null;
   reactions?: ChatReaction[];
   createdAt: string;
   editedAt?: string | null;
@@ -310,10 +322,17 @@ export class MessagesService {
   }
 
   private apiBase(): string {
-    if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
-      return 'http://localhost:3000';
-    }
     return '';
+  }
+
+  private async safeJson(res: Response): Promise<any | null> {
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) return null;
+    try {
+      return await res.json();
+    } catch {
+      return null;
+    }
   }
 
   private async apiRequest(path: string, init: RequestInit = {}): Promise<Response> {
@@ -332,8 +351,8 @@ export class MessagesService {
     try {
       const res = await this.apiRequest(`/api/messages/threads?actorId=${encodeURIComponent(actorId)}`);
       if (res.ok) {
-        const data = await res.json();
-        if (data.success && Array.isArray(data.messages)) {
+        const data = await this.safeJson(res);
+        if (data?.success && Array.isArray(data.messages)) {
           this.mergeMessages(data.messages);
           this.typingFromIds.set(Array.isArray(data.typingFromIds) ? data.typingFromIds : []);
         }
@@ -435,8 +454,8 @@ export class MessagesService {
         })
       });
       if (res.ok) {
-        const data = await res.json();
-        if (data.success && data.message) {
+        const data = await this.safeJson(res);
+        if (data?.success && data.message) {
           this.messages.update(list => list.map(m => (m.id === tempId ? data.message : m)));
           this.saveLocal(this.messages());
         }
@@ -538,6 +557,70 @@ export class MessagesService {
       });
     } catch {
       // Ignore
+    }
+  }
+
+  async recordCallLog(callLog: ChatCallLog, peerRole = 'staff'): Promise<void> {
+    const me = this.currentActorId();
+    if (!me || !callLog.callId) return;
+
+    // Deduplicate locally by callId
+    if (this.messages().some(m => m.callLog?.callId === callLog.callId)) {
+      return;
+    }
+
+    const otherId = callLog.callerId === me ? callLog.calleeId : callLog.callerId;
+    const otherName = callLog.callerId === me ? callLog.calleeName : callLog.callerName;
+    const myName = this.currentActorName();
+    const myRole = this.currentActorRole();
+
+    const tempId = `tmp-call-${callLog.callId}`;
+    const optimistic: ChatMessage = {
+      id: tempId,
+      senderId: callLog.callerId,
+      senderName: callLog.callerName,
+      senderRole: callLog.callerId === me ? myRole : peerRole,
+      recipientId: callLog.calleeId,
+      recipientName: callLog.calleeName,
+      recipientRole: callLog.calleeId === me ? myRole : peerRole,
+      text: '',
+      callLog,
+      reactions: [],
+      createdAt: new Date().toISOString(),
+      readAt: null
+    };
+
+    this.messages.update(list => [...list, optimistic]);
+    this.saveLocal(this.messages());
+
+    if (this.store.isNetworkOnline()) {
+      try {
+        const res = await this.apiRequest('/api/messages', {
+          method: 'POST',
+          body: JSON.stringify({
+            actorId: me,
+            actorName: myName,
+            actorRole: myRole,
+            recipientId: otherId,
+            recipientName: otherName,
+            recipientRole: peerRole,
+            text: '',
+            callLog
+          })
+        });
+        const data = await this.safeJson(res);
+        if (res.ok && data?.message) {
+          this.messages.update(list => {
+            const withoutTemp = list.filter(m => m.id !== tempId && m.callLog?.callId !== callLog.callId);
+            return [...withoutTemp, data.message as ChatMessage].sort(
+              (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+            );
+          });
+          this.saveLocal(this.messages());
+        }
+      } catch {
+        // Keep optimistic local record if offline
+      }
     }
   }
 }

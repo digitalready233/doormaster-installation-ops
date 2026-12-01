@@ -717,12 +717,31 @@ export class InstallationStore {
     account_officer: '+233 24 100 0005'
   });
 
-  // SMS Gateway Configuration
-  readonly smsGatewayConfig = signal<SmsGatewayConfig>({
-    provider: 'simulator',
-    senderId: 'DoorMaster',
-    simulationMode: true
-  });
+  // SMS Gateway Configuration (Arkesel SMS API v2, persisted locally)
+  readonly smsGatewayConfig = signal<SmsGatewayConfig>(this.readSmsGatewayConfig());
+
+  private readSmsGatewayConfig(): SmsGatewayConfig {
+    const fallback: SmsGatewayConfig = {
+      provider: 'arkesel',
+      senderId: 'DoorMaster',
+      apiKey: '',
+      testRecipientPhone: '',
+      simulationMode: false
+    };
+    if (typeof window === 'undefined') return fallback;
+    try {
+      const raw = localStorage.getItem('dm_sms_gateway_config_v1');
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw);
+      return {
+        ...fallback,
+        ...parsed,
+        provider: 'arkesel'
+      };
+    } catch {
+      return fallback;
+    }
+  }
 
   // Sent SMS Logs (live from MySQL via /api/sms/logs)
   readonly smsLogs = signal<SmsLogEntry[]>([]);
@@ -743,12 +762,19 @@ export class InstallationStore {
   }
 
   private persistMutedSmsUserIds(ids: Set<string>) {
-    if (typeof window === 'undefined') return;
-    try {
-      window.localStorage.setItem('dm_sms_muted_user_ids_v1', JSON.stringify(Array.from(ids)));
-    } catch {
-      // Ignore storage write error
+    const arr = Array.from(ids);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem('dm_sms_muted_user_ids_v1', JSON.stringify(arr));
+      } catch {
+        // Ignore storage write error
+      }
     }
+    this.apiFetch('/api/sms/config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mutedUserIds: arr })
+    }).catch(err => console.warn('[Store] Failed syncing SMS user opt-outs to backend:', err));
   }
 
   isUserSmsEnabled(userId: string): boolean {
@@ -2325,12 +2351,22 @@ export class InstallationStore {
    * Confirms a persisted token is still valid and the account is still active.
    * A 401 clears the local session; the route guard then returns to sign-in.
    */
+  private async safeJson<T = any>(res: Response): Promise<T | null> {
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) return null;
+    try {
+      return (await res.json()) as T;
+    } catch {
+      return null;
+    }
+  }
+
   private async validateSession(): Promise<void> {
     try {
       const res = await this.apiFetch('/api/auth/me');
       if (res.ok) {
-        const responseData = await res.json()
-        if (responseData.success && responseData.user) {
+        const responseData = await this.safeJson(res);
+        if (responseData?.success && responseData.user) {
           this.applySession(responseData.user, this.apiToken() as string);
           return;
         }
@@ -2358,20 +2394,27 @@ export class InstallationStore {
    * No demo/seed data is used — everything comes from the database.
    */
   private async loadFromApi(): Promise<void> {
-    await Promise.all([
-      this.loadUsers(),
-      this.loadTeamsFromBackend(),
-      this.loadRolesFromBackend(),
-      this.loadJobsFromBackend(),
-      this.loadClientsFromBackend(),
-      this.loadNotificationsFromBackend(),
-      this.loadSmsLogsFromBackend(),
-      this.loadInquiriesFromBackend(),
+    const publicRequests: Promise<any>[] = [
       this.loadDoorsFromBackend(),
       this.loadShopLocationFromBackend(),
       this.loadBranchesFromBackend(),
       this.checkDbStatus()
-    ]);
+    ];
+
+    if (this.apiToken()) {
+      publicRequests.push(
+        this.loadUsers(),
+        this.loadTeamsFromBackend(),
+        this.loadRolesFromBackend(),
+        this.loadJobsFromBackend(),
+        this.loadClientsFromBackend(),
+        this.loadNotificationsFromBackend(),
+        this.loadSmsLogsFromBackend(),
+        this.loadInquiriesFromBackend()
+      );
+    }
+
+    await Promise.all(publicRequests);
 
     // Derive installers & dispatchers from authenticated users & DB teams
     this.deriveInstallersAndDispatchersFromUsers();
@@ -3449,11 +3492,129 @@ export class InstallationStore {
     }
   }
 
+  async updateShopOrder(
+    jobId: string,
+    patch: {
+      doorModel: string;
+      doorCategory?: DoorCategory;
+      doors?: JobDoorItem[];
+      lockModel?: string;
+      dimensions?: string;
+      finish?: string;
+      hardwareSpecs?: string;
+      shopId?: string;
+      branchCode?: string;
+      shopBranch?: string;
+      clientName: string;
+      clientPhone: string;
+      clientEmail?: string;
+      siteAddress: string;
+      coordinates?: { lat: number; lng: number };
+      accessInstructions?: string;
+      scheduledDate: string;
+      estimatedHours?: number;
+      installationFee?: number;
+      amountPaidAtShop: number;
+      paymentMethod: 'cash' | 'momo' | 'pos_card' | 'bank_transfer' | 'dm_door';
+      receiptNumber: string;
+    }
+  ): Promise<boolean> {
+    const existing = this.jobs().find(j => j.id === jobId);
+    if (!existing) return false;
+    if (this.currentRole() === 'shop_manager' && existing.shopBooking?.accountantVerified) {
+      return false;
+    }
+
+    const updated: InstallationJob = {
+      ...existing,
+      doorModel: patch.doorModel.trim() || existing.doorModel,
+      doorCategory: patch.doorCategory || existing.doorCategory,
+      doors: patch.doors && patch.doors.length > 0 ? patch.doors : existing.doors,
+      dimensions: patch.dimensions ?? existing.dimensions,
+      finish: patch.finish ?? existing.finish,
+      hardwareSpecs: patch.hardwareSpecs ?? existing.hardwareSpecs,
+      scheduledDate: patch.scheduledDate || existing.scheduledDate,
+      estimatedHours: patch.estimatedHours ?? existing.estimatedHours,
+      client: {
+        ...existing.client,
+        name: patch.clientName.trim() || existing.client.name,
+        phone: patch.clientPhone.trim() || existing.client.phone,
+        email: patch.clientEmail !== undefined ? patch.clientEmail.trim() : existing.client.email,
+        siteAddress: patch.siteAddress.trim() || existing.client.siteAddress,
+        coordinates: patch.coordinates || existing.client.coordinates,
+        accessInstructions: patch.accessInstructions !== undefined ? patch.accessInstructions.trim() : existing.client.accessInstructions
+      },
+      financials: {
+        ...existing.financials,
+        installationFee: patch.installationFee !== undefined ? patch.installationFee : existing.financials.installationFee
+      },
+      shopBooking: {
+        ...(existing.shopBooking || {
+          bookedByShopManager: this.currentUser().name || 'Shop Attendant',
+          shopBranch: patch.shopBranch || this.shopLocation().shopName || 'Main Branch',
+          bookingTimestamp: new Date().toISOString(),
+          lockModelRequested: patch.lockModel || 'Standard Lockset',
+          paymentStatus: 'paid_in_full' as const,
+          accountantVerified: false,
+          paymentMethod: patch.paymentMethod,
+          amountPaidAtShop: patch.amountPaidAtShop,
+          receiptNumber: patch.receiptNumber
+        }),
+        shopId: patch.shopId || existing.shopBooking?.shopId,
+        branchCode: patch.branchCode || existing.shopBooking?.branchCode,
+        shopBranch: patch.shopBranch || existing.shopBooking?.shopBranch || this.shopLocation().shopName || 'Main Branch',
+        lockModelRequested: patch.lockModel || existing.shopBooking?.lockModelRequested || 'Standard Lockset',
+        amountPaidAtShop: patch.amountPaidAtShop,
+        paymentMethod: patch.paymentMethod,
+        receiptNumber: patch.receiptNumber.trim() || existing.shopBooking?.receiptNumber || ''
+      }
+    };
+
+    this.jobs.update(list => list.map(j => (j.id === jobId ? updated : j)));
+    this.saveJobsLocally();
+    await this.persistJobToBackend(updated);
+    return true;
+  }
+
   async loadSmsLogsFromBackend(): Promise<void> {
     try {
-      const res = await this.apiFetch('/api/sms/logs');
-      if (res.ok) {
-        const responseData = await res.json()
+      const [logsRes, cfgRes] = await Promise.all([
+        this.apiFetch('/api/sms/logs'),
+        this.apiFetch('/api/sms/config')
+      ]);
+
+      if (cfgRes.ok) {
+        const cfgData = await this.safeJson(cfgRes);
+        if (cfgData?.success && cfgData?.config) {
+          const merged: SmsGatewayConfig = {
+            ...this.smsGatewayConfig(),
+            ...cfgData.config,
+            provider: 'arkesel'
+          };
+          this.smsGatewayConfig.set(merged);
+          if (Array.isArray(cfgData.config.mutedUserIds)) {
+            const mutedSet = new Set<string>(cfgData.config.mutedUserIds.map(String));
+            this.smsMutedUserIds.set(mutedSet);
+            try {
+              if (typeof window !== 'undefined') {
+                window.localStorage.setItem('dm_sms_muted_user_ids_v1', JSON.stringify(Array.from(mutedSet)));
+              }
+            } catch {
+              // Ignore storage errors
+            }
+          }
+          try {
+            if (typeof window !== 'undefined') {
+              localStorage.setItem('dm_sms_gateway_config_v1', JSON.stringify(merged));
+            }
+          } catch {
+            // Ignore storage errors
+          }
+        }
+      }
+
+      if (logsRes.ok) {
+        const responseData = await logsRes.json();
         if (responseData.success && Array.isArray(responseData.logs)) {
           this.smsLogs.set(responseData.logs.map((l: any) => ({
             id: l.id,
@@ -3463,15 +3624,16 @@ export class InstallationStore {
             senderId: l.senderId || 'DoorMaster',
             messageText: l.messageText,
             triggerEvent: l.triggerEvent,
-            gatewayResponse: `${l.providerRef || 'SIM-DIRECT'}: Delivered to network`,
-            status: l.status || 'delivered',
+            providerRef: l.providerRef || 'ARKESEL-V2',
+            gatewayResponse: `${l.providerRef || 'ARKESEL-V2'}: ${l.status || 'sent'}`,
+            status: l.status || 'sent',
             timestamp: l.createdAt || new Date().toISOString(),
             jobId: undefined
           })));
         }
       }
     } catch (err) {
-      console.warn('[Store] Could not load SMS logs from backend:', err);
+      console.warn('[Store] Could not load SMS logs/config from backend:', err);
     }
   }
 
@@ -3695,7 +3857,10 @@ export class InstallationStore {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(userData)
       });
-      const responseData = await res.json()
+      const responseData = await this.safeJson(res);
+      if (!responseData) {
+        return { success: false, message: 'API server returned a non-JSON response. Please ensure the backend server is running.' };
+      }
       if (responseData.success && responseData.user) {
         const newUser: AppUser = {
           id: responseData.user.id,
@@ -3914,13 +4079,20 @@ export class InstallationStore {
     }
   }
 
-  loginAsUser(targetUser: AppUser): void {
+  async loginAsUser(targetUser: AppUser): Promise<void> {
     if (!targetUser || !targetUser.id) return;
 
     if (this.impersonationSession()?.targetUser.id === targetUser.id) {
       this.alert.info('Already Active', `You are already logged in as ${targetUser.name}.`);
       return;
     }
+
+    const targetRole = (targetUser.role as RoleType) || 'installer';
+    await this.alert.showSessionTransition({
+      mode: 'login',
+      name: targetUser.name,
+      role: String(targetUser.role || targetRole)
+    });
 
     const currentImp = this.impersonationSession();
     const origUser = currentImp ? currentImp.originalUser : {
@@ -3936,8 +4108,6 @@ export class InstallationStore {
     const origInstallerId = currentImp ? currentImp.originalInstallerId : this.currentInstallerId();
     const origDispatcherId = currentImp ? currentImp.originalDispatcherId : this.currentDispatcherId();
     const origClientId = currentImp ? currentImp.originalClientId : this.currentClientId();
-
-    const targetRole = (targetUser.role as RoleType) || 'installer';
 
     const session: ImpersonationSession = {
       isImpersonating: true,
@@ -3955,15 +4125,21 @@ export class InstallationStore {
     this.impersonationSession.set(session);
     this.applyImpersonatedState(session);
 
-    this.alert.success(
+    this.alert.toastSuccess(
       'Temporary Login Active',
-      `Logged in as ${targetUser.name} (${targetUser.role || targetRole}). Session storage managing store data.`
+      `Logged in as ${targetUser.name} (${targetUser.role || targetRole}).`
     );
   }
 
-  revertLoginAs(): void {
+  async revertLoginAs(): Promise<void> {
     const session = this.impersonationSession();
     if (!session) return;
+
+    await this.alert.showSessionTransition({
+      mode: 'logout',
+      name: session.targetUser.name,
+      originalName: session.originalUser.name
+    });
 
     clearPersistedImpersonation();
     this.impersonationSession.set(null);
@@ -3981,9 +4157,9 @@ export class InstallationStore {
       }
     }
 
-    this.alert.info(
+    this.alert.toastSuccess(
       'Primary Session Restored',
-      `Exited temporary session. Restored primary login as ${session.originalUser.name} (${session.originalRole}).`
+      `Exited temporary session. Restored login as ${session.originalUser.name}.`
     );
   }
 
@@ -5882,7 +6058,7 @@ export class InstallationStore {
   // Notification & SMS Helpers
   // ============================================================================
 
-  private createNotification(notif: Omit<NotificationItem, 'id' | 'timestamp' | 'read'>) {
+  private createNotification(notif: Omit<NotificationItem, 'id' | 'timestamp' | 'read'> & { skipSms?: boolean }) {
     const id = `notif_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
     const notification = this.normalizeNotificationForManager(
       this.normalizeNotificationForShopManager({
@@ -5918,7 +6094,23 @@ export class InstallationStore {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(notification)
     }).catch(err => console.warn('Notification sync warning:', err));
+
+    // Automatically send an Arkesel SMS alongside every in-app notification
+    // to the target user(s)' actual phone number(s) (deduplicated per recipient/job).
+    if (!notif.skipSms) {
+      const smsText = `${notification.title}: ${notification.message}`;
+      this.sendSms({
+        recipientRole: notification.recipientRole,
+        recipientUserId: notification.recipientUserId,
+        recipientName: notification.recipientRole,
+        triggerEvent: String(notification.type || 'notification'),
+        messageText: smsText,
+        jobId: notification.jobId
+      });
+    }
   }
+
+  private readonly recentSmsDispatches = new Map<string, number>();
 
   private normalizePhoneDigits(phone?: string): string {
     return (phone || '').replace(/\D/g, '').slice(-9);
@@ -5926,52 +6118,150 @@ export class InstallationStore {
 
   private sendSms(sms: {
     recipientRole: RoleType;
+    recipientUserId?: string;
     recipientPhone?: string;
     recipientName: string;
     triggerEvent: string;
     messageText: string;
     jobId?: string;
+    bypassDedupe?: boolean;
   }) {
-    const recipientPhone = sms.recipientPhone || this.userPhones()[sms.recipientRole as keyof UserPhoneDirectory] || '';
-    const targetDigits = this.normalizePhoneDigits(recipientPhone);
-    const targetName = (sms.recipientName || '').trim().toLowerCase();
-
-    const allUsers = this.users();
-    const matchedUser = allUsers.find(u =>
-      (targetDigits && this.normalizePhoneDigits(u.phone) === targetDigits) ||
-      (targetName && u.name.trim().toLowerCase() === targetName && u.role === sms.recipientRole)
-    );
-    if (matchedUser && !this.isUserSmsEnabled(matchedUser.id)) {
+    // Check if the acting/sending user has SMS Active turned on before sending programmed SMS
+    const actorId = this.currentUser()?.id || this.apiUser()?.id || '';
+    if (actorId && !this.isUserSmsEnabled(actorId)) {
       return;
     }
-    if (!sms.recipientPhone) {
-      const roleUsers = allUsers.filter(u => u.role === sms.recipientRole);
-      if (roleUsers.length > 0 && roleUsers.every(u => !this.isUserSmsEnabled(u.id))) {
-        return;
+
+    const allUsers = this.users();
+    const targets: Array<{ id?: string; phone: string; name: string; role: RoleType }> = [];
+
+    if (sms.recipientUserId) {
+      const targetUser = allUsers.find(u => u.id === sms.recipientUserId);
+      if (targetUser) {
+        if (!this.isUserSmsEnabled(targetUser.id)) return;
+        const phone = (targetUser.phone || sms.recipientPhone || '').trim();
+        if (phone) {
+          targets.push({ id: targetUser.id, phone, name: targetUser.name || sms.recipientName, role: targetUser.role || sms.recipientRole });
+        }
+      } else if (sms.recipientPhone) {
+        targets.push({ id: sms.recipientUserId, phone: sms.recipientPhone.trim(), name: sms.recipientName, role: sms.recipientRole });
+      }
+    } else if (sms.recipientPhone) {
+      const targetDigits = this.normalizePhoneDigits(sms.recipientPhone);
+      const targetName = (sms.recipientName || '').trim().toLowerCase();
+      const matchedUser = allUsers.find(u =>
+        (targetDigits && this.normalizePhoneDigits(u.phone) === targetDigits) ||
+        (targetName && u.name.trim().toLowerCase() === targetName && u.role === sms.recipientRole)
+      );
+      if (matchedUser && !this.isUserSmsEnabled(matchedUser.id)) return;
+      targets.push({
+        id: matchedUser?.id,
+        phone: (matchedUser?.phone || sms.recipientPhone).trim(),
+        name: matchedUser?.name || sms.recipientName,
+        role: sms.recipientRole
+      });
+    } else {
+      // Resolve actual active users with this role who have SMS enabled and a phone number
+      const roleUsers = allUsers.filter(
+        u => u.role === sms.recipientRole && u.status !== 'deactivated' && u.status !== 'rejected'
+      );
+      const enabledWithPhone = roleUsers.filter(u => this.isUserSmsEnabled(u.id) && (u.phone || '').trim().length >= 7);
+      if (enabledWithPhone.length > 0) {
+        for (const u of enabledWithPhone) {
+          targets.push({ id: u.id, phone: u.phone!.trim(), name: u.name, role: u.role });
+        }
+      } else if (roleUsers.length === 0) {
+        const fallbackPhone = (this.userPhones()[sms.recipientRole as keyof UserPhoneDirectory] || '').trim();
+        if (fallbackPhone) {
+          targets.push({ phone: fallbackPhone, name: sms.recipientName, role: sms.recipientRole });
+        }
       }
     }
 
-    const smsLog: SmsLogEntry = {
-      id: `SMS-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`,
-      recipientPhone,
-      recipientRole: sms.recipientRole,
-      recipientName: sms.recipientName,
-      senderId: 'DoorMaster',
-      messageText: sms.messageText,
-      triggerEvent: sms.triggerEvent,
-      status: 'simulated',
-      providerRef: 'SIM-LOG',
-      timestamp: new Date().toISOString(),
-      jobId: sms.jobId
-    };
+    if (targets.length === 0) return;
 
-    this.smsLogs.update(list => [smsLog, ...list]);
+    const cfg = this.smsGatewayConfig();
+    const now = Date.now();
+    // Prune old dedupe entries
+    for (const [k, ts] of this.recentSmsDispatches.entries()) {
+      if (now - ts > 15_000) this.recentSmsDispatches.delete(k);
+    }
 
-    this.apiFetch('/api/sms/log', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(smsLog)
-    }).catch(err => console.warn('SMS log sync warning:', err));
+    const seenPhones = new Set<string>();
+    for (const target of targets) {
+      const digits = this.normalizePhoneDigits(target.phone);
+      if (!digits || seenPhones.has(digits)) continue;
+      seenPhones.add(digits);
+
+      // Deduplicate if an explicit sendSms + createNotification fire for the same recipient & job within 6s
+      if (!sms.bypassDedupe) {
+        const dedupeKey = `${digits}::${sms.jobId || 'GENERAL'}::${sms.recipientRole}`;
+        const lastSent = this.recentSmsDispatches.get(dedupeKey);
+        if (lastSent && now - lastSent < 6_000) continue;
+        this.recentSmsDispatches.set(dedupeKey, now);
+      }
+
+      const tempId = `SMS-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`;
+      const optimisticLog: SmsLogEntry = {
+        id: tempId,
+        recipientPhone: target.phone,
+        recipientRole: target.role,
+        recipientName: target.name,
+        senderId: cfg.senderId || 'DoorMaster',
+        messageText: sms.messageText,
+        triggerEvent: sms.triggerEvent,
+        status: cfg.simulationMode ? 'simulated' : 'sent',
+        providerRef: 'ARKESEL-V2',
+        timestamp: new Date().toISOString(),
+        jobId: sms.jobId
+      };
+
+      this.smsLogs.update(list => [optimisticLog, ...list]);
+
+      this.apiFetch('/api/sms/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: tempId,
+          recipientPhone: target.phone,
+          recipientRole: target.role,
+          recipientName: target.name,
+          ...(target.id ? { recipientUserId: target.id } : {}),
+          senderId: cfg.senderId || 'DoorMaster',
+          message: sms.messageText,
+          triggerEvent: sms.triggerEvent,
+          jobId: sms.jobId,
+          ...(cfg.apiKey ? { apiKey: cfg.apiKey } : {}),
+          sandbox: !!cfg.simulationMode
+        })
+      })
+        .then(async (res) => {
+          const data = await this.safeJson(res);
+          if (data?.skipped) {
+            this.smsLogs.update(list => list.filter(item => item.id !== tempId));
+            return;
+          }
+          if (data?.log) {
+            this.smsLogs.update(list =>
+              list.map(item => (item.id === tempId ? (data.log as SmsLogEntry) : item))
+            );
+          } else if (!res.ok) {
+            this.smsLogs.update(list =>
+              list.map(item =>
+                item.id === tempId
+                  ? { ...item, status: 'failed', providerRef: data?.message || `HTTP-${res.status}` }
+                  : item
+              )
+            );
+          }
+        })
+        .catch(err => {
+          console.warn('Arkesel SMS dispatch warning:', err);
+          this.smsLogs.update(list =>
+            list.map(item => (item.id === tempId ? { ...item, status: 'failed', providerRef: 'NETWORK-ERR' } : item))
+          );
+        });
+    }
   }
 
   // ============================================================================
@@ -5984,23 +6274,39 @@ export class InstallationStore {
     rememberMe = true
   ): Promise<{ success: boolean; message: string; user?: ApiAuthUser }> {
     try {
-      const res = await this.apiFetch('/api/auth/signin', {
+      let res = await this.apiFetch('/api/auth/signin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password })
       });
-      const responseData = await res.json()
+      let responseData = await this.safeJson(res);
+      if (!responseData && typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+        res = await fetch('http://127.0.0.1:3001/api/auth/signin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        });
+        responseData = await this.safeJson(res);
+      }
+      if (!responseData) {
+        return { success: false, message: 'API server returned a non-JSON response. Please ensure the backend server is running on port 3001.' };
+      }
       if (responseData.success && responseData.user) {
         this.applySession(responseData.user, responseData.token || '');
         this.persistSession(responseData.user, responseData.token || '', rememberMe);
 
-        // Refresh the user directory, teams, and roles with the new token.
-        await Promise.all([
-          this.loadUsers(),
-          this.loadTeamsFromBackend(),
-          this.loadRolesFromBackend()
-        ]);
-        this.deriveInstallersAndDispatchersFromUsers();
+        // Refresh the user directory, teams, roles, and operational data with the new token.
+        try {
+          await Promise.all([
+            this.loadUsers(),
+            this.loadTeamsFromBackend(),
+            this.loadRolesFromBackend()
+          ]);
+          this.deriveInstallersAndDispatchersFromUsers();
+        } catch {
+          // Non-fatal: session is active and loadFromApi will sync remaining entities.
+        }
+        void this.loadFromApi();
 
         // Start real-time GPS tracking for tracked roles (installer, dispatcher, manager)
         void this.startGpsTracking();
@@ -6034,17 +6340,29 @@ export class InstallationStore {
     rememberMe = true
   ): Promise<{ success: boolean; message: string; user?: ApiAuthUser }> {
     try {
-      const res = await this.apiFetch('/api/auth/register', {
+      let res = await this.apiFetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, email, role, phone, password })
       });
-      const responseData = await res.json()
+      let responseData = await this.safeJson(res);
+      if (!responseData && typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+        res = await fetch('http://127.0.0.1:3001/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, email, role, phone, password })
+        });
+        responseData = await this.safeJson(res);
+      }
+      if (!responseData) {
+        return { success: false, message: 'API server returned a non-JSON response. Please ensure the backend server is running on port 3001.' };
+      }
       if (responseData.success && responseData.user) {
-        await this.loadUsers();
-        if (responseData.user.status !== 'pending') {
-          this.applySession(responseData.user, responseData.token || '');
-          this.persistSession(responseData.user, responseData.token || '', rememberMe);
+        if (responseData.user.status !== 'pending' && responseData.token) {
+          this.applySession(responseData.user, responseData.token);
+          this.persistSession(responseData.user, responseData.token, rememberMe);
+          void this.loadFromApi();
+          void this.startGpsTracking();
         }
         return { success: true, message: responseData.message, user: responseData.user };
       }
@@ -6065,8 +6383,8 @@ export class InstallationStore {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(data)
         });
-        const resData = await res.json();
-        if (res.ok && resData.success && resData.user) {
+        const resData = await this.safeJson(res);
+        if (res.ok && resData?.success && resData.user) {
           this.apiUser.set(resData.user);
           this.persistSession(resData.user, this.apiToken() || '', true);
         }
@@ -6566,39 +6884,121 @@ export class InstallationStore {
 
 
   /**
-   * Update the SMS gateway configuration.
+   * Update the SMS gateway configuration (Arkesel only for now) and persist to backend + localStorage.
    */
   updateSmsGatewayConfig(config: Partial<SmsGatewayConfig>) {
-    this.smsGatewayConfig.update(c => ({ ...c, ...config }));
+    let savedNext: SmsGatewayConfig | null = null;
+    this.smsGatewayConfig.update(c => {
+      const next: SmsGatewayConfig = { ...c, ...config, provider: 'arkesel' };
+      savedNext = next;
+      try {
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('dm_sms_gateway_config_v1', JSON.stringify(next));
+        }
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+
+    if (savedNext) {
+      this.apiFetch('/api/sms/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(savedNext)
+      }).catch(err => console.warn('[Store] Failed syncing SMS gateway config to backend:', err));
+    }
   }
 
   /**
-   * Send a test SMS ping (logged via API).
+   * Send a test SMS via Arkesel SMS API v2 (/api/sms/send).
    */
-  async sendTestSmsPing(phone: string, message: string) {
-    const smsLog: SmsLogEntry = {
-      id: `SMS-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`,
-      recipientPhone: phone,
-      recipientRole: this.currentRole(),
-      recipientName: 'Test Recipient',
-      senderId: this.smsGatewayConfig().senderId,
-      messageText: message,
-      triggerEvent: 'test_ping',
-      status: 'simulated',
-      providerRef: 'SIM-TEST',
-      timestamp: new Date().toISOString()
+  async sendTestSmsPing(
+    phone: string,
+    message: string,
+    overrideConfig?: Partial<SmsGatewayConfig>
+  ): Promise<{ success: boolean; message: string; log?: SmsLogEntry }> {
+    const cfg: SmsGatewayConfig = {
+      ...this.smsGatewayConfig(),
+      ...(overrideConfig || {}),
+      provider: 'arkesel'
     };
 
-    this.smsLogs.update(list => [smsLog, ...list]);
-
     try {
-      await this.apiFetch('/api/sms/log', {
+      const res = await this.apiFetch('/api/sms/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(smsLog)
+        body: JSON.stringify({
+          recipientPhone: phone,
+          message,
+          senderId: cfg.senderId || 'DoorMaster',
+          apiKey: cfg.apiKey || '',
+          sandbox: !!cfg.simulationMode,
+          recipientRole: this.currentRole(),
+          recipientName: 'Test Recipient',
+          triggerEvent: 'test_ping'
+        })
+      });
+
+      const data = await this.safeJson(res);
+      if (data?.log) {
+        this.smsLogs.update(list => [data.log as SmsLogEntry, ...list]);
+      }
+
+      if (!res.ok || !data?.success) {
+        return {
+          success: false,
+          message: data?.message || `SMS failed with HTTP ${res.status}`,
+          log: data?.log
+        };
+      }
+
+      return {
+        success: true,
+        message: data.message || `SMS sent via Arkesel to ${phone}.`,
+        log: data.log
+      };
+    } catch (err) {
+      return {
+        success: false,
+        message: (err as Error)?.message || 'Network error while sending SMS via Arkesel.'
+      };
+    }
+  }
+
+  /**
+   * Delete a single SMS log entry locally and in the backend DB.
+   */
+  async deleteSmsLog(id: string): Promise<void> {
+    if (!id) return;
+    this.smsLogs.update(list => list.filter(item => item.id !== id));
+    try {
+      await this.apiFetch(`/api/sms/logs/${encodeURIComponent(id)}`, {
+        method: 'DELETE'
       });
     } catch (err) {
-      console.warn('[Store] Test SMS log sync warning:', err);
+      console.warn('[Store] Failed deleting SMS log on backend:', err);
+    }
+  }
+
+  /**
+   * Clear SMS logs (either a specific subset of IDs or all logs) locally and in the backend DB.
+   */
+  async clearSmsLogs(ids?: string[]): Promise<void> {
+    if (Array.isArray(ids) && ids.length > 0) {
+      const idSet = new Set(ids);
+      this.smsLogs.update(list => list.filter(item => !idSet.has(item.id)));
+    } else {
+      this.smsLogs.set([]);
+    }
+    try {
+      await this.apiFetch('/api/sms/logs', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(ids && ids.length > 0 ? { ids } : {})
+      });
+    } catch (err) {
+      console.warn('[Store] Failed clearing SMS logs on backend:', err);
     }
   }
 
@@ -7740,16 +8140,70 @@ export class InstallationStore {
         jobId
       });
 
+      const hasClientPhone = Boolean((completedJob.client?.phone || '').trim());
+
       this.createNotification({
         recipientRole: 'client',
         recipientUserId: completedJob.client.id || undefined,
         title: 'Installation Completed',
         message: `Your installation for ${completedJob.doorModel} has been marked as completed.`,
         type: 'installation_verified',
-        jobId
+        jobId,
+        skipSms: hasClientPhone
       });
 
-      this.alert.toastSuccess('Task Completed', `Job ${jobId} has been marked as finished.`);
+      if (hasClientPhone) {
+        void this.dispatchCustomerVerificationSms(completedJob);
+      }
+
+      this.alert.toastSuccess(
+        'Task Completed',
+        hasClientPhone
+          ? `Job ${jobId} marked finished. Secured verification SMS sent to ${completedJob.client.phone}.`
+          : `Job ${jobId} has been marked as finished.`
+      );
+    }
+  }
+
+  /**
+   * Generates a cryptographically signed customer verification link for a completed task
+   * and sends it via Arkesel SMS to the client's phone number (if available).
+   */
+  private async dispatchCustomerVerificationSms(job: InstallationJob): Promise<void> {
+    const clientPhone = (job.client?.phone || '').trim();
+    if (!clientPhone) return;
+
+    try {
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const res = await this.apiFetch(`/api/jobs/${encodeURIComponent(job.id)}/signoff-link`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ origin })
+      });
+      const data = await this.safeJson(res);
+      const verificationUrl =
+        (data?.url && String(data.url).trim()) ||
+        (data?.path ? `${origin}${data.path}` : '');
+
+      if (!res.ok || !verificationUrl) {
+        console.warn('Could not generate secured customer verification link:', data?.message || res.status);
+        return;
+      }
+
+      const clientName = (job.client?.name || 'Valued Client').trim();
+      const doorLabel = (job.doorModel || 'door').trim();
+
+      this.sendSms({
+        recipientRole: 'client',
+        recipientPhone: clientPhone,
+        recipientName: clientName,
+        triggerEvent: 'task_completed_verification_link',
+        jobId: job.id,
+        bypassDedupe: true,
+        messageText: `DoorMaster: Hi ${clientName}, your ${doorLabel} installation (${job.id}) is finished! Share your remark & sign your Customer Verification Archival Certificate here: ${verificationUrl}`
+      });
+    } catch (err) {
+      console.warn('Customer verification SMS link dispatch warning:', err);
     }
   }
 

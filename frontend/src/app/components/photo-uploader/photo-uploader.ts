@@ -18,9 +18,9 @@ import { InstallationPhoto } from '../../models/installation.model';
     <div class="space-y-3">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-xl border border-slate-200/80 dark:border-slate-800">
         <div>
-          <h4 class="text-[11px] font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">Installation Photographic Proof</h4>
+          <h4 class="text-[11px] font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">Installation Photo &amp; Video Proof</h4>
           <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-            Installers are required to take and upload <strong class="text-slate-700 dark:text-slate-200">Before</strong> photos on commencement of work and <strong class="text-slate-700 dark:text-slate-200">After</strong> photos when work is done.
+            Installers are required to upload <strong class="text-slate-700 dark:text-slate-200">Before</strong> photos or videos on commencement of work and <strong class="text-slate-700 dark:text-slate-200">After</strong> photos or videos when work is done.
           </p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
@@ -60,8 +60,8 @@ import { InstallationPhoto } from '../../models/installation.model';
           @if (beforePhotos().length === 0) {
             <div class="border border-dashed border-amber-300 dark:border-amber-800/70 rounded-lg p-5 text-center bg-amber-50/40 dark:bg-amber-950/20">
               <mat-icon class="!text-xl text-amber-500 mb-1">photo_camera</mat-icon>
-              <p class="text-[11px] font-semibold text-amber-900 dark:text-amber-200">No "Before" photo uploaded</p>
-              <p class="text-[10px] text-amber-700 dark:text-amber-400 mt-0.5">Take a photo of the door opening before starting</p>
+              <p class="text-[11px] font-semibold text-amber-900 dark:text-amber-200">No "Before" photo or video uploaded</p>
+              <p class="text-[10px] text-amber-700 dark:text-amber-400 mt-0.5">Upload a photo or short video of the door opening before starting</p>
             </div>
           } @else {
             <div class="grid grid-cols-2 gap-2">
@@ -71,8 +71,18 @@ import { InstallationPhoto } from '../../models/installation.model';
                   class="group relative bg-slate-100 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 aspect-4/3 cursor-pointer shadow-xs text-left p-0 focus:outline-none focus:ring-2 focus:ring-amber-500"
                   (click)="previewPhoto.set(photo)"
                 >
-                  <img [src]="photo.url" [alt]="photo.caption" class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" referrerpolicy="no-referrer" />
-                  <div class="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-black/20"></div>
+                  @if (isVideoUrl(photo.url)) {
+                    <video [src]="photo.url" muted playsinline preload="metadata" class="w-full h-full object-cover"></video>
+                    <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                      <span class="w-9 h-9 rounded-full bg-black/65 text-white flex items-center justify-center shadow-lg">
+                        <mat-icon class="!text-xl">play_arrow</mat-icon>
+                      </span>
+                    </div>
+                    <span class="absolute top-1.5 right-1.5 text-[8px] font-bold uppercase px-1.5 py-0.2 rounded bg-black/75 text-white font-mono">Video</span>
+                  } @else {
+                    <img [src]="photo.url" [alt]="photo.caption" class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" referrerpolicy="no-referrer" />
+                  }
+                  <div class="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-black/20 pointer-events-none"></div>
                   <span class="absolute top-1.5 left-1.5 text-[9px] font-bold uppercase px-1.5 py-0.2 rounded bg-amber-600/90 text-white">Before</span>
                   <div class="absolute bottom-1.5 left-1.5 right-1.5 text-white">
                     <p class="text-[10px] font-medium truncate">{{ photo.caption }}</p>
@@ -107,8 +117,8 @@ import { InstallationPhoto } from '../../models/installation.model';
           @if (afterPhotos().length === 0) {
             <div class="border border-dashed border-emerald-300 dark:border-emerald-800/70 rounded-lg p-5 text-center bg-emerald-50/40 dark:bg-emerald-950/20">
               <mat-icon class="!text-xl text-emerald-500 mb-1">verified</mat-icon>
-              <p class="text-[11px] font-semibold text-emerald-900 dark:text-emerald-200">No "After" photo uploaded</p>
-              <p class="text-[10px] text-emerald-700 dark:text-emerald-400 mt-0.5">Take a photo of the completed door & lock</p>
+              <p class="text-[11px] font-semibold text-emerald-900 dark:text-emerald-200">No "After" photo or video uploaded</p>
+              <p class="text-[10px] text-emerald-700 dark:text-emerald-400 mt-0.5">Upload a photo or short video of the completed door &amp; lock</p>
             </div>
           } @else {
             <div class="grid grid-cols-2 gap-2">
@@ -118,8 +128,18 @@ import { InstallationPhoto } from '../../models/installation.model';
                   class="group relative bg-slate-100 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 aspect-4/3 cursor-pointer shadow-xs text-left p-0 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   (click)="previewPhoto.set(photo)"
                 >
-                  <img [src]="photo.url" [alt]="photo.caption" class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" referrerpolicy="no-referrer" />
-                  <div class="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-black/20"></div>
+                  @if (isVideoUrl(photo.url)) {
+                    <video [src]="photo.url" muted playsinline preload="metadata" class="w-full h-full object-cover"></video>
+                    <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                      <span class="w-9 h-9 rounded-full bg-black/65 text-white flex items-center justify-center shadow-lg">
+                        <mat-icon class="!text-xl">play_arrow</mat-icon>
+                      </span>
+                    </div>
+                    <span class="absolute top-1.5 right-1.5 text-[8px] font-bold uppercase px-1.5 py-0.2 rounded bg-black/75 text-white font-mono">Video</span>
+                  } @else {
+                    <img [src]="photo.url" [alt]="photo.caption" class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" referrerpolicy="no-referrer" />
+                  }
+                  <div class="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-black/20 pointer-events-none"></div>
                   <span class="absolute top-1.5 left-1.5 text-[9px] font-bold uppercase px-1.5 py-0.2 rounded bg-emerald-600/90 text-white">{{ photo.stage === 'in_progress' ? 'In Progress' : 'After' }}</span>
                   <div class="absolute bottom-1.5 left-1.5 right-1.5 text-white">
                     <p class="text-[10px] font-medium truncate">{{ photo.caption }}</p>
@@ -138,8 +158,8 @@ import { InstallationPhoto } from '../../models/installation.model';
           <div class="bg-white rounded-xl border border-slate-200 shadow-xl max-w-lg w-full overflow-hidden">
             <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
               <div class="flex items-center gap-2">
-                <mat-icon class="text-slate-700">photo_library</mat-icon>
-                <h3 class="text-sm font-bold text-slate-900">Upload Door Installation Photo</h3>
+                <mat-icon class="text-slate-700">perm_media</mat-icon>
+                <h3 class="text-sm font-bold text-slate-900">Upload Door Installation Photo / Video</h3>
               </div>
               <button 
                 type="button" 
@@ -184,28 +204,37 @@ import { InstallationPhoto } from '../../models/installation.model';
 
               <!-- File Input or Quick Sample Presets -->
               <div>
-                <span class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">Select Image or Camera</span>
+                <span class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">Select Image or Video</span>
                 
                 <div class="border-2 border-dashed border-slate-200 rounded-lg p-4 text-center hover:border-slate-400 transition-colors">
                   <input 
                     type="file" 
                     #fileInput 
-                    accept="image/*" 
+                    accept="image/*,video/*" 
                     (change)="onFileSelected($event)" 
                     class="hidden"
                   />
                   
                   @if (selectedImagePreview()) {
-                    <div class="relative w-full h-36 rounded-md overflow-hidden mb-2 bg-slate-900">
-                      <img 
-                        [src]="selectedImagePreview()" 
-                        alt="Preview" 
-                        class="w-full h-full object-contain"
-                      />
+                    <div class="relative w-full h-40 rounded-md overflow-hidden mb-2 bg-slate-900">
+                      @if (isVideoUrl(selectedImagePreview())) {
+                        <video
+                          [src]="selectedImagePreview()"
+                          controls
+                          playsinline
+                          class="w-full h-full object-contain"
+                        ></video>
+                      } @else {
+                        <img 
+                          [src]="selectedImagePreview()" 
+                          alt="Preview" 
+                          class="w-full h-full object-contain"
+                        />
+                      }
                       <button 
                         type="button" 
-                        (click)="selectedImagePreview.set('')"
-                        class="absolute top-2 right-2 bg-black/70 hover:bg-black text-white p-1 rounded-full"
+                        (click)="selectedImagePreview.set(''); uploadError.set('')"
+                        class="absolute top-2 right-2 bg-black/70 hover:bg-black text-white p-1 rounded-full cursor-pointer"
                       >
                         <mat-icon class="!text-xs !w-4 !h-4">close</mat-icon>
                       </button>
@@ -215,15 +244,19 @@ import { InstallationPhoto } from '../../models/installation.model';
                       <button 
                         type="button"
                         (click)="fileInput.click()" 
-                        class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition-colors"
+                        class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                       >
                         <mat-icon class="!text-sm !w-4 !h-4">file_upload</mat-icon>
-                        <span>Choose From Device / Take Photo</span>
+                        <span>Choose Photo or Video From Device</span>
                       </button>
-                      <p class="text-[11px] text-slate-400 mt-2">Supports JPG, PNG, WebP up to 10MB</p>
+                      <p class="text-[11px] text-slate-400 mt-2">Supports JPG, PNG, WebP, MP4, WebM, MOV up to 25MB</p>
                     </div>
                   }
                 </div>
+
+                @if (uploadError()) {
+                  <p class="text-[11px] text-rose-600 font-semibold mt-1.5">{{ uploadError() }}</p>
+                }
 
                 <!-- Instant Presets for Easy Evaluation -->
                 <div class="mt-3">
@@ -301,7 +334,11 @@ import { InstallationPhoto } from '../../models/installation.model';
               </button>
             </div>
             <div class="p-4 bg-black flex items-center justify-center max-h-[75vh]">
-              <img [src]="previewPhoto()?.url" [alt]="previewPhoto()?.caption" class="max-h-[70vh] max-w-full object-contain" referrerpolicy="no-referrer" />
+              @if (isVideoUrl(previewPhoto()?.url)) {
+                <video [src]="previewPhoto()?.url" controls autoplay playsinline class="max-h-[70vh] max-w-full object-contain"></video>
+              } @else {
+                <img [src]="previewPhoto()?.url" [alt]="previewPhoto()?.caption" class="max-h-[70vh] max-w-full object-contain" referrerpolicy="no-referrer" />
+              }
             </div>
             <div class="p-3 bg-slate-900 text-slate-400 text-xs flex justify-between items-center border-t border-slate-800">
               <span>Uploaded by: <strong class="text-slate-200">{{ previewPhoto()?.uploadedBy }}</strong></span>
@@ -324,13 +361,21 @@ export class PhotoUploader {
   readonly showUploadModal = signal(false);
   readonly selectedStage = signal<'before' | 'in_progress' | 'after'>('after');
   readonly selectedImagePreview = signal<string>('');
+  readonly uploadError = signal<string>('');
   readonly previewPhoto = signal<InstallationPhoto | null>(null);
 
   readonly beforePhotos = computed(() => this.photos().filter(p => p.stage === 'before'));
   readonly afterPhotos = computed(() => this.photos().filter(p => p.stage === 'after' || p.stage === 'in_progress'));
 
+  isVideoUrl(url?: string | null): boolean {
+    if (!url) return false;
+    const lower = url.toLowerCase();
+    return lower.startsWith('data:video/') || /\.(mp4|webm|mov|ogg|m4v)(\?.*)?$/.test(lower);
+  }
+
   openUploadForStage(stage: 'before' | 'after') {
     this.selectedStage.set(stage);
+    this.uploadError.set('');
     this.showUploadModal.set(true);
   }
 
@@ -370,13 +415,27 @@ export class PhotoUploader {
     const inputEl = event.target as HTMLInputElement;
     if (inputEl.files && inputEl.files[0]) {
       const file = inputEl.files[0];
+      this.uploadError.set('');
+      const isImage = file.type.startsWith('image/');
+      const isVideo = file.type.startsWith('video/');
+      if (!isImage && !isVideo) {
+        this.uploadError.set('Please select a valid image or video file.');
+        inputEl.value = '';
+        return;
+      }
+      if (file.size > 25 * 1024 * 1024) {
+        this.uploadError.set('File is too large. Maximum allowed size is 25MB.');
+        inputEl.value = '';
+        return;
+      }
       const reader = new FileReader();
       reader.onload = (e) => {
         const result = e.target?.result as string;
         this.selectedImagePreview.set(result);
         if (!this.uploadForm.value.caption) {
+          const mediaWord = isVideo ? 'video' : 'photo';
           this.uploadForm.patchValue({
-            caption: `${this.selectedStage() === 'after' ? 'Completed installation verification' : 'Site inspection'}`
+            caption: `${this.selectedStage() === 'after' ? `Completed installation verification ${mediaWord}` : `Site inspection ${mediaWord}`}`
           });
         }
       };

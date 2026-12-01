@@ -62,13 +62,15 @@ export const COUNTRY_OPTIONS: CountryOption[] = [
     >
       <!-- Country List Select (compact flag + dial code display, full country list in dropdown) -->
       <div
-        class="relative shrink-0 w-[84px] flex items-center justify-between pl-2 pr-1 py-2 bg-slate-50 dark:bg-slate-900/60 border-r border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors"
+        class="relative shrink-0 w-[84px] flex items-center justify-between pl-2 pr-1 bg-slate-50 dark:bg-slate-900/60 border-r border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors"
+        [class.py-1.5]="size() === 'sm'"
+        [class.py-2]="size() !== 'sm'"
         [class.opacity-50]="disabled()"
       >
-        <span class="text-xs font-bold font-mono text-slate-800 dark:text-slate-100 truncate select-none pointer-events-none">
+        <span class="text-xs leading-4 font-bold font-mono text-slate-800 dark:text-slate-100 truncate select-none pointer-events-none">
           {{ activeCountry().flag }} {{ activeCountry().dialCode }}
         </span>
-        <mat-icon class="pointer-events-none text-slate-400 !text-sm !w-4 !h-4 shrink-0">
+        <mat-icon class="pointer-events-none text-slate-400 !text-sm !w-4 !h-4 !leading-none shrink-0">
           arrow_drop_down
         </mat-icon>
         <select
@@ -90,7 +92,7 @@ export const COUNTRY_OPTIONS: CountryOption[] = [
       </div>
 
       <!-- Phone Number Input -->
-      <div class="relative flex-1 flex items-center">
+      <div class="relative flex-1 flex items-center min-w-0">
         <input
           [id]="id() || null"
           type="tel"
@@ -101,10 +103,12 @@ export const COUNTRY_OPTIONS: CountryOption[] = [
           (input)="onNumberInput($event)"
           (blur)="onBlur()"
           [placeholder]="placeholder() || activeCountry().placeholder || '24 123 4567'"
-          class="w-full flex-1 px-3 py-2 text-xs bg-transparent text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-hidden font-mono disabled:opacity-50 disabled:cursor-not-allowed"
+          class="w-full flex-1 px-3 text-xs leading-4 bg-transparent text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-hidden font-mono disabled:opacity-50 disabled:cursor-not-allowed"
+          [class.py-1.5]="size() === 'sm'"
+          [class.py-2]="size() !== 'sm'"
         />
         @if (nationalNumber()) {
-          <span class="text-[10px] font-mono px-1 text-slate-400 dark:text-slate-500 select-none shrink-0">
+          <span class="text-[10px] leading-none font-mono px-1 text-slate-400 dark:text-slate-500 select-none shrink-0">
             {{ nationalNumber().length }}/9
           </span>
         }
@@ -113,9 +117,9 @@ export const COUNTRY_OPTIONS: CountryOption[] = [
             type="button"
             (click)="clearNumber()"
             aria-label="Clear phone number"
-            class="pr-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors cursor-pointer shrink-0"
+            class="pr-2.5 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors cursor-pointer shrink-0"
           >
-            <mat-icon class="!text-sm !w-4 !h-4">close</mat-icon>
+            <mat-icon class="!text-sm !w-4 !h-4 !leading-none">close</mat-icon>
           </button>
         }
       </div>

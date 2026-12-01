@@ -1,6 +1,7 @@
 import dotenv from 'dotenv';
 import path from 'node:path';
 import { PrismaClient } from '@prisma/client';
+import { PrismaMariaDb } from '@prisma/adapter-mariadb';
 
 // Load .env before instantiating PrismaClient (ESM imports are hoisted above server.ts top-level code)
 dotenv.config();
@@ -24,8 +25,12 @@ declare global {
   var __prismaClientInstance: PrismaClient | undefined;
 }
 
+const databaseUrl = process.env['DATABASE_URL'] || '';
+const adapter = new PrismaMariaDb(databaseUrl);
+
 // Reuse PrismaClient instance in development to prevent exhausting MySQL connections
 export const prisma = globalThis.__prismaClientInstance || new PrismaClient({
+  adapter,
   log: ['warn', 'error'],
 });
 

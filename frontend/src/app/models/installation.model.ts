@@ -1,10 +1,10 @@
-export type RoleType = 
+export type RoleType =
   | 'admin'
-  | 'account_officer' 
-  | 'manager' 
-  | 'client' 
-  | 'installer' 
-  | 'shop_manager' 
+  | 'account_officer'
+  | 'manager'
+  | 'client'
+  | 'installer'
+  | 'shop_manager'
   | 'dispatcher'
   | string; // Extensible for custom future roles
 
@@ -91,19 +91,19 @@ export const SYSTEM_EXTRA_FEATURES: ExtraFeatureItem[] = [
   {
     id: 'multi_branch',
     name: 'Global Multi-Branch Access',
-    description: 'Access jobs, bookings, and installer queues across all 15 regional ateliers without branch locking.',
+    description: 'Access jobs, bookings, and installer queues across all 15 regional branches without branch locking.',
     icon: 'share_location',
     category: 'operations'
   }
 ];
 
-export type DoorCategory = 
-  | 'entrance_pivot' 
-  | 'solid_wood_entrance' 
-  | 'acoustic_french' 
-  | 'sliding_pocket' 
-  | 'bi_fold_patio' 
-  | 'fire_rated_commercial' 
+export type DoorCategory =
+  | 'entrance_pivot'
+  | 'solid_wood_entrance'
+  | 'acoustic_french'
+  | 'sliding_pocket'
+  | 'bi_fold_patio'
+  | 'fire_rated_commercial'
   | 'frameless_glass'
   | 'Premium Villa Series'
   | 'Royal Series'
@@ -147,21 +147,31 @@ export interface DoorCatalogEntry {
   createdAt: string;
 }
 
-export type JobStatus = 
-  | 'draft' 
+export type JobStatus =
+  | 'draft'
   | 'booked_at_shop' // Master Shop Manager scheduled request & recorded payment
   | 'truck_assigned' // Operations Manager set up truck & assigned available signed-in installer
   | 'site_funds_dispatched' // Accountant verified payment & disbursed site visit funds to installer
-  | 'assigned' 
-  | 'accepted' 
+  | 'assigned'
+  | 'accepted'
   | 'approved' // Operations Manager approved request after both driver and installer accepted
   | 'dispatched' // Dispatcher / Truck en route to site
   | 'delivered_on_site' // Dispatcher arrived on site & handed over door/lock
   | 'on_site' // Installer clocked in & installing lock/door
   | 'in_progress' // Installer active on site with GPS verified
-  | 'installed_pending_signoff' 
-  | 'completed' 
+  | 'installed_pending_signoff'
+  | 'completed'
   | 'bonus_awarded';
+
+export type ShopPaymentMethod = 'cash' | 'momo' | 'pos_card' | 'bank_transfer' | 'dm_door';
+
+export interface ShopPaymentSplit {
+  id: string;
+  method: ShopPaymentMethod;
+  amount: number;
+  reference?: string;
+  note?: string;
+}
 
 export interface ShopBookingDetails {
   bookedByShopManager: string; // e.g. "Shop Master - Kwame Mensah"
@@ -171,7 +181,9 @@ export interface ShopBookingDetails {
   bookingTimestamp: string;
   lockModelRequested: string; // e.g. "Doormaster Smart Lock Handle F35"
   amountPaidAtShop: number; // e.g. ₵4,750 or ₵2,500 deposit
-  paymentMethod: 'cash' | 'momo' | 'pos_card' | 'bank_transfer' | 'dm_door';
+  paymentMethod: ShopPaymentMethod;
+  paymentMethods?: ShopPaymentMethod[];
+  paymentSplits?: ShopPaymentSplit[];
   receiptNumber: string; // e.g. "REC-2026-8812"
   paymentStatus: 'paid_in_full' | 'deposit_paid' | 'pending_verification';
   accountantVerified: boolean;
@@ -374,6 +386,9 @@ export interface JobDoorItem {
   unitPrice: number;
   quantity: number;
   catalogDoorId?: string;
+  paymentMethod?: ShopPaymentMethod;
+  paymentAmount?: number;
+  paymentReference?: string;
 }
 
 export interface InstallationJob {
@@ -392,7 +407,7 @@ export interface InstallationJob {
   shopBranch: string; // "DoorMaster Downtown Atelier"
   createdByUserId?: string;
   clientId?: string; // Foreign Key to clients table
-  
+
   // Client & Site Owner details
   client: {
     id: string;
@@ -497,22 +512,22 @@ export interface NotificationItem {
   recipientUserId?: string;
   title: string;
   message: string;
-  type: 
-    | 'job_assigned' 
-    | 'installer_accepted' 
-    | 'driver_accepted'
-    | 'driver_rejected'
-    | 'truck_assigned'
-    | 'site_funds_dispatched'
-    | 'door_dispatched' 
-    | 'door_delivered_on_site'
-    | 'technician_clocked_in' 
-    | 'technician_clocked_out' 
-    | 'signoff_required' 
-    | 'installation_verified' 
-    | 'shop_payment_recorded'
-    | 'bonus_awarded'
-    | 'work_completed';
+  type:
+  | 'job_assigned'
+  | 'installer_accepted'
+  | 'driver_accepted'
+  | 'driver_rejected'
+  | 'truck_assigned'
+  | 'site_funds_dispatched'
+  | 'door_dispatched'
+  | 'door_delivered_on_site'
+  | 'technician_clocked_in'
+  | 'technician_clocked_out'
+  | 'signoff_required'
+  | 'installation_verified'
+  | 'shop_payment_recorded'
+  | 'bonus_awarded'
+  | 'work_completed';
   jobId: string;
   timestamp: string;
   read: boolean;
@@ -585,6 +600,7 @@ export interface SmsGatewayConfig {
   hubtelClientId?: string;
   hubtelClientSecret?: string;
   webhookUrl?: string;
+  testRecipientPhone?: string;
   simulationMode: boolean;
 }
 
@@ -622,22 +638,22 @@ export interface SmsLogEntry {
   recipientName: string;
   senderId: string;
   messageText: string;
-  triggerEvent: 
-    | 'booking_created' 
-    | 'driver_assigned' 
-    | 'driver_accepted' 
-    | 'driver_rejected' 
-    | 'installer_assigned' 
-    | 'installer_accepted' 
-    | 'installer_rejected' 
-    | 'operations_approved' 
-    | 'installation_approved'
-    | 'motion_started' 
-    | 'cargo_delivered' 
-    | 'installer_started_work' 
-    | 'installer_completed_work'
-    | 'test_ping'
-    | string;
+  triggerEvent:
+  | 'booking_created'
+  | 'driver_assigned'
+  | 'driver_accepted'
+  | 'driver_rejected'
+  | 'installer_assigned'
+  | 'installer_accepted'
+  | 'installer_rejected'
+  | 'operations_approved'
+  | 'installation_approved'
+  | 'motion_started'
+  | 'cargo_delivered'
+  | 'installer_started_work'
+  | 'installer_completed_work'
+  | 'test_ping'
+  | string;
   gatewayResponse?: string;
   status: 'delivered' | 'sent' | 'simulated' | 'failed';
   timestamp: string;

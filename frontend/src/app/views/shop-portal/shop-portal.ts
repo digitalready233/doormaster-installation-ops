@@ -4,7 +4,7 @@ import { FormControl, FormGroup, FormsModule, ReactiveFormsModule, Validators } 
 import { MatIconModule } from '@angular/material/icon';
 import { InstallationStore } from '../../services/installation.store';
 import { AlertService } from '../../services/alert.service';
-import { AssignedInstallerTeamMember, DoorCategory, InstallationJob, JobDoorItem, ShopLocationSettings } from '../../models/installation.model';
+import { AssignedInstallerTeamMember, DoorCategory, InstallationJob, JobDoorItem, ShopLocationSettings, ShopPaymentMethod, ShopPaymentSplit } from '../../models/installation.model';
 import { ClientLocationMap, ClientLocationResult } from '../../components/client-location-map/client-location-map';
 import { PhoneInputComponent } from '../../components/phone-input/phone-input';
 
@@ -584,6 +584,30 @@ export type SortDirection = 'asc' | 'desc';
                       >
                         <mat-icon class="!text-base !w-4 !h-4">visibility</mat-icon>
                       </button>
+
+                      <button
+                        type="button"
+                        (click)="openEditOrderModal(job)"
+                        [disabled]="!canEditOrder(job)"
+                        [title]="canEditOrder(job) ? 'Edit Order' : 'Locked: Verified by Accounts — Shop Attendant cannot edit'"
+                        aria-label="Edit Order"
+                        [class]="canEditOrder(job)
+                          ? 'p-1.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 rounded-lg shadow-2xs transition-colors cursor-pointer'
+                          : 'p-1.5 bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700 rounded-lg cursor-not-allowed opacity-60'"
+                      >
+                        <mat-icon class="!text-base !w-4 !h-4">{{ canEditOrder(job) ? 'edit' : 'lock' }}</mat-icon>
+                      </button>
+
+                      <button
+                        type="button"
+                        (click)="deleteOrder(job)"
+                        [disabled]="deletingJobId() === job.id"
+                        title="Delete Order"
+                        aria-label="Delete Order"
+                        class="p-1.5 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/70 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 rounded-lg shadow-2xs transition-colors cursor-pointer disabled:opacity-40"
+                      >
+                        <mat-icon class="!text-base !w-4 !h-4">delete_outline</mat-icon>
+                      </button>
                     </div>
                   </td>
                 </tr>
@@ -637,14 +661,19 @@ export type SortDirection = 'asc' | 'desc';
         <div class="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto">
           <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-2xl w-full max-h-[95vh] sm:max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             <!-- Modal Header -->
-            <div class="px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/40">
+            <div class="px-3 sm:px-4 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/40">
               <div class="flex items-center gap-2.5">
-                <div class="w-8 h-8 rounded-xl bg-cyan-700 text-white flex items-center justify-center">
-                  <mat-icon class="!text-sm">calendar_month</mat-icon>
+                <div class="w-8 h-8 rounded-xl text-white flex items-center justify-center"
+                  [class]="editingOrder() ? 'bg-indigo-600' : 'bg-cyan-700'">
+                  <mat-icon class="!text-sm">{{ editingOrder() ? 'edit' : 'calendar_month' }}</mat-icon>
                 </div>
                 <div>
-                  <h3 class="text-sm font-extrabold text-slate-900 dark:text-white">Schedule Installation Request</h3>
-                  <p class="text-xs text-slate-500 dark:text-slate-400">Shop Attendant: Book door, lock & counter customer payment</p>
+                  <h3 class="text-sm font-extrabold text-slate-900 dark:text-white">
+                    {{ editingOrder() ? 'Edit Installation Request · ' + editingOrder()!.id : 'Schedule Installation Request' }}
+                  </h3>
+                  <p class="text-xs text-slate-500 dark:text-slate-400">
+                    {{ editingOrder() ? 'Update door specifications, client details, GPS pin, or counter payment' : 'Shop Attendant: Book door, lock & counter customer payment' }}
+                  </p>
                 </div>
               </div>
               <button 
@@ -706,6 +735,12 @@ export type SortDirection = 'asc' | 'desc';
                               <div class="flex items-center gap-1.5 flex-wrap">
                                 <span class="font-bold text-slate-900 dark:text-white truncate text-xs">{{ door.doorModel }}</span>
                                 <span class="text-[9px] px-1.5 py-0.2 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 font-semibold">{{ door.doorCategory }}</span>
+                                <span class="text-[9px] px-2 py-0.2 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70 font-bold">
+                                  {{ getShopPaymentMethodLabel(door.paymentMethod || 'momo') }}
+                                </span>
+                                <span class="text-[10px] font-mono font-extrabold text-emerald-700 dark:text-emerald-400">
+                                  ₵{{ getShopDoorPaymentAmount(door).toLocaleString() }}
+                                </span>
                               </div>
                               <span class="text-[10px] text-slate-500 dark:text-slate-400 font-mono truncate block">
                                 {{ door.dimensions }} · {{ door.finish }}
@@ -881,6 +916,53 @@ export type SortDirection = 'asc' | 'desc';
                               </div>
                             }
                           </div>
+
+                          <!-- Per-Door Payment Method & Amount -->
+                          <div class="pt-2.5 mt-1 border-t border-slate-200/80 dark:border-slate-700/80 space-y-1.5">
+                            <div class="flex items-center justify-between gap-2">
+                              <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
+                                <mat-icon class="!text-xs !w-3.5 !h-3.5">payments</mat-icon>
+                                <span>Payment for Door #{{ i + 1 }}</span>
+                              </span>
+                              <span class="text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400">
+                                ₵{{ getShopDoorPaymentAmount(door).toLocaleString() }}
+                              </span>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                              <div class="sm:col-span-5">
+                                <select
+                                  [value]="door.paymentMethod || 'momo'"
+                                  (change)="updateShopDoorPaymentMethod(i, $event)"
+                                  class="w-full text-[11px] px-2.5 py-1.5 border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold cursor-pointer"
+                                  [attr.aria-label]="'Payment method for Door ' + (i + 1)"
+                                >
+                                  @for (opt of shopPaymentMethodOptions; track opt.value) {
+                                    <option [value]="opt.value">{{ opt.label }}</option>
+                                  }
+                                </select>
+                              </div>
+                              <div class="sm:col-span-3">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  [value]="getShopDoorPaymentAmount(door)"
+                                  (input)="updateShopDoorPaymentAmount(i, $event)"
+                                  placeholder="Amount (₵)"
+                                  class="w-full text-[11px] px-2.5 py-1.5 border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 font-mono font-bold"
+                                  [attr.aria-label]="'Payment amount for Door ' + (i + 1)"
+                                />
+                              </div>
+                              <div class="sm:col-span-4">
+                                <input
+                                  type="text"
+                                  [value]="door.paymentReference || ''"
+                                  (input)="updateShopDoorPaymentReference(i, $event)"
+                                  placeholder="Receipt / Ref (optional)"
+                                  class="w-full text-[11px] px-2.5 py-1.5 border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
+                                />
+                              </div>
+                            </div>
+                          </div>
                         </div>
                       }
                     </div>
@@ -923,14 +1005,14 @@ export type SortDirection = 'asc' | 'desc';
                   <span>2. Client & Site Location Details</span>
                 </span>
 
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label for="clientNameInput" class="block font-bold text-slate-700 dark:text-slate-300 mb-1">Client Full Name *</label>
                     <input 
                       id="clientNameInput"
                       type="text" 
                       formControlName="clientName"
-                      class="w-full px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                      class="w-full px-3 py-2 text-xs leading-4 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
                       placeholder="e.g. Samuel Darko"
                     />
                   </div>
@@ -943,17 +1025,17 @@ export type SortDirection = 'asc' | 'desc';
                       placeholder="24 000 1234"
                     ></app-phone-input>
                   </div>
+                </div>
 
-                  <div>
-                    <label for="clientEmailInput" class="block font-bold text-slate-700 dark:text-slate-300 mb-1">Email Address</label>
-                    <input 
-                      id="clientEmailInput"
-                      type="email" 
-                      formControlName="clientEmail"
-                      class="w-full px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                      placeholder="client@example.com"
-                    />
-                  </div>
+                <div>
+                  <label for="clientEmailInput" class="block font-bold text-slate-700 dark:text-slate-300 mb-1">Email Address</label>
+                  <input 
+                    id="clientEmailInput"
+                    type="email" 
+                    formControlName="clientEmail"
+                    class="w-full px-3 py-2 text-xs leading-4 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                    placeholder="client@example.com"
+                  />
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1034,40 +1116,57 @@ export type SortDirection = 'asc' | 'desc';
                   </div>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700">
-                  <div>
-                    <label for="amountPaidInput" class="block font-bold text-slate-700 dark:text-slate-300 mb-1">Installation Cost (GH₵) *</label>
-                    <input 
-                      id="amountPaidInput"
-                      type="number" 
-                      formControlName="amountPaidAtShop"
-                      class="w-full px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 font-mono font-bold text-cyan-700 dark:text-cyan-400"
-                    />
+                <div class="bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 space-y-3">
+                  <!-- Accumulated Payment Methods Breakdown -->
+                  <div class="space-y-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                        Job Financials &amp; Order Summary ({{ accumulatedShopDoorPayments().length }} {{ accumulatedShopDoorPayments().length === 1 ? 'Method' : 'Methods' }})
+                      </span>
+                      <span class="text-[10px] font-mono font-semibold text-slate-500 dark:text-slate-400">
+                        {{ selectedShopDoors().length }} Door Group(s) · {{ totalShopDoorsCount() }} Unit(s)
+                      </span>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      @for (group of accumulatedShopDoorPayments(); track group.method) {
+                        <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                          <div class="min-w-0">
+                            <div class="text-xs font-bold text-slate-900 dark:text-white truncate">
+                              {{ group.label }}
+                            </div>
+                            <div class="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                              {{ group.units }} unit(s)
+                            </div>
+                          </div>
+                          <span class="text-xs font-mono font-extrabold text-emerald-700 dark:text-emerald-400 shrink-0">
+                            ₵{{ group.totalAmount.toLocaleString() }}
+                          </span>
+                        </div>
+                      }
+                    </div>
                   </div>
 
-                  <div>
-                    <label for="paymentMethodSelect" class="block font-bold text-slate-700 dark:text-slate-300 mb-1">Payment Method *</label>
-                    <select 
-                      id="paymentMethodSelect"
-                      formControlName="paymentMethod"
-                      class="w-full px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-medium"
-                    >
-                      <option value="momo">MTN / Telecel MoMo</option>
-                      <option value="cash">Counter Cash</option>
-                      <option value="pos_card">POS Terminal (Card)</option>
-                      <option value="bank_transfer">Direct Bank Transfer</option>
-                      <option value="dm_door">DM Door</option>
-                    </select>
-                  </div>
+                  <!-- Accumulated Total & Shop Receipt Reference -->
+                  <div class="pt-2.5 border-t border-slate-200 dark:border-slate-700 grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                    <div>
+                      <label for="receiptNumberInput" class="block font-bold text-slate-700 dark:text-slate-300 mb-1">Shop Receipt / Reference # *</label>
+                      <input 
+                        id="receiptNumberInput"
+                        type="text" 
+                        formControlName="receiptNumber"
+                        class="w-full px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 font-mono font-bold text-slate-800 dark:text-slate-200"
+                      />
+                    </div>
 
-                  <div>
-                    <label for="receiptNumberInput" class="block font-bold text-slate-700 dark:text-slate-300 mb-1">Shop Receipt / Reference # *</label>
-                    <input 
-                      id="receiptNumberInput"
-                      type="text" 
-                      formControlName="receiptNumber"
-                      class="w-full px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 font-mono font-bold text-slate-800 dark:text-slate-200"
-                    />
+                    <div class="flex items-center justify-between sm:justify-end gap-3 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200/80 dark:border-emerald-800/60">
+                      <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        Total Accumulated
+                      </span>
+                      <span class="text-base font-black font-mono text-emerald-600 dark:text-emerald-400">
+                        ₵{{ totalAccumulatedShopPayment().toLocaleString() }}
+                      </span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1079,8 +1178,8 @@ export type SortDirection = 'asc' | 'desc';
                 <div class="flex items-center gap-2 text-[11px] sm:text-xs font-mono text-slate-500 dark:text-slate-400">
                   <span class="font-bold text-slate-900 dark:text-white">{{ totalShopDoorsCount() }} Units</span>
                   <span>·</span>
-                  <span class="text-cyan-700 dark:text-cyan-400 font-bold">
-                    GH₵{{ totalShopDoorsPrice().toLocaleString() }} Total
+                  <span class="text-emerald-700 dark:text-emerald-400 font-bold">
+                    ₵{{ totalAccumulatedShopPayment().toLocaleString() }} Total ({{ accumulatedShopDoorPayments().length }} {{ accumulatedShopDoorPayments().length === 1 ? 'Method' : 'Methods' }})
                   </span>
                 </div>
 
@@ -1094,11 +1193,12 @@ export type SortDirection = 'asc' | 'desc';
                   </button>
                   <button 
                     type="submit" 
-                    [disabled]="!bookingForm.valid"
-                    class="w-full sm:w-auto px-5 py-2 bg-cyan-700 hover:bg-cyan-800 disabled:opacity-50 text-white rounded-xl font-bold transition-all shadow-md flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer"
+                    [disabled]="!bookingForm.valid || isSavingOrderEdit()"
+                    class="w-full sm:w-auto px-5 py-2 disabled:opacity-50 text-white rounded-xl font-bold transition-all shadow-md flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer"
+                    [class]="editingOrder() ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-cyan-700 hover:bg-cyan-800'"
                   >
-                    <mat-icon class="!text-sm">check</mat-icon>
-                    <span>Submit Installation Request</span>
+                    <mat-icon class="!text-sm">{{ editingOrder() ? 'save' : 'check' }}</mat-icon>
+                    <span>{{ editingOrder() ? (isSavingOrderEdit() ? 'Saving Changes...' : 'Save Order Changes') : 'Submit Installation Request' }}</span>
                   </button>
                 </div>
               </div>
@@ -1296,7 +1396,7 @@ export type SortDirection = 'asc' | 'desc';
                     <input 
                       type="text" 
                       formControlName="shopName" 
-                      placeholder="e.g. DoorMaster Flagship Workshop - Atelier A" 
+                      placeholder="e.g. DoorMaster Flagship Workshop - Branch A" 
                       class="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500 font-semibold"
                     />
                   </div>
@@ -1396,7 +1496,7 @@ export type SortDirection = 'asc' | 'desc';
                       (click)="setCoordinates(5.6231, -0.1582, 'Plot 48, Spintex Road Industrial Area')" 
                       class="px-2.5 py-1 text-[11px] font-medium bg-white dark:bg-slate-700 border border-slate-300 dark:border-slate-600 rounded-lg hover:border-cyan-500 transition-colors cursor-pointer"
                     >
-                      🏭 Spintex Atelier
+                      🏭 Spintex Showroom
                     </button>
                     <button 
                       type="button" 
@@ -1529,6 +1629,194 @@ export class ShopPortal {
   settingsOpened = output<void>();
 
   readonly showScheduleModal = signal<boolean>(false);
+  readonly editingOrder = signal<InstallationJob | null>(null);
+  readonly isSavingOrderEdit = signal<boolean>(false);
+  readonly deletingJobId = signal<string | null>(null);
+
+  readonly shopPaymentMethodOptions: Array<{ value: ShopPaymentMethod; label: string }> = [
+    { value: 'momo', label: 'MTN / Telecel MoMo' },
+    { value: 'cash', label: 'Counter Cash' },
+    { value: 'pos_card', label: 'POS Terminal (Card)' },
+    { value: 'bank_transfer', label: 'Bank Transfer' },
+    { value: 'dm_door', label: 'DM Door' }
+  ];
+
+  getShopPaymentMethodLabel(method: ShopPaymentMethod): string {
+    return this.shopPaymentMethodOptions.find(o => o.value === method)?.label || method;
+  }
+
+  getShopDoorPaymentAmount(door: ShopDoorItem): number {
+    if (door.paymentAmount !== undefined && door.paymentAmount !== null) {
+      return Number(door.paymentAmount);
+    }
+    return Number((door.unitPrice || 0) * Math.max(1, door.quantity || 1));
+  }
+
+  readonly accumulatedShopDoorPayments = computed(() => {
+    const map = new Map<ShopPaymentMethod, { method: ShopPaymentMethod; label: string; units: number; totalAmount: number }>();
+    for (const d of this.selectedShopDoors()) {
+      const method = (d.paymentMethod || 'momo') as ShopPaymentMethod;
+      const amt = this.getShopDoorPaymentAmount(d);
+      const existing = map.get(method);
+      if (existing) {
+        existing.units += d.quantity;
+        existing.totalAmount += amt;
+      } else {
+        map.set(method, {
+          method,
+          label: this.getShopPaymentMethodLabel(method),
+          units: d.quantity,
+          totalAmount: amt
+        });
+      }
+    }
+    return Array.from(map.values());
+  });
+
+  readonly totalAccumulatedShopPayment = computed(() =>
+    this.selectedShopDoors().reduce((sum, d) => sum + this.getShopDoorPaymentAmount(d), 0)
+  );
+
+  updateShopDoorPaymentMethod(index: number, event: Event) {
+    const method = (event.target as HTMLSelectElement).value as ShopPaymentMethod;
+    this.selectedShopDoors.update(doors =>
+      doors.map((d, i) => (i === index ? { ...d, paymentMethod: method } : d))
+    );
+    const firstMethod = this.selectedShopDoors()[0]?.paymentMethod || method;
+    this.bookingForm.patchValue({ paymentMethod: firstMethod });
+  }
+
+  updateShopDoorPaymentAmount(index: number, event: Event) {
+    const amount = Math.max(0, Number((event.target as HTMLInputElement).value || 0));
+    this.selectedShopDoors.update(doors =>
+      doors.map((d, i) => (i === index ? { ...d, paymentAmount: amount } : d))
+    );
+    this.bookingForm.patchValue({ amountPaidAtShop: this.totalAccumulatedShopPayment() });
+  }
+
+  updateShopDoorPaymentReference(index: number, event: Event) {
+    const ref = (event.target as HTMLInputElement).value || '';
+    this.selectedShopDoors.update(doors =>
+      doors.map((d, i) => (i === index ? { ...d, paymentReference: ref } : d))
+    );
+  }
+
+  canEditOrder(job: InstallationJob): boolean {
+    if (this.store.currentRole() === 'shop_manager' && job.shopBooking?.accountantVerified) {
+      return false;
+    }
+    return true;
+  }
+
+  openEditOrderModal(job: InstallationJob) {
+    if (!this.canEditOrder(job)) {
+      this.alert.warning(
+        'Order Locked',
+        'This order has already been verified by Accounts and can no longer be edited by a Shop Attendant.'
+      );
+      return;
+    }
+    this.editingOrder.set(job);
+
+    // Populate multi-door list from job.doors or build a single item from the job's primary door specs
+    const existingDoors: ShopDoorItem[] =
+      job.doors && job.doors.length > 0
+        ? job.doors.map((d, idx) => ({
+          id: d.id || `shop_door_edit_${Date.now()}_${idx}`,
+          catalogDoorId: d.catalogDoorId,
+          doorCategory: d.doorCategory || job.doorCategory || 'Turkey interior series',
+          doorModel: d.doorModel || job.doorModel,
+          dimensions: d.dimensions || job.dimensions || '2100 × 900 × 45mm',
+          finish: d.finish || job.finish || 'Walnut Natural Wood Grain',
+          hardwareSpecs: d.hardwareSpecs || job.hardwareSpecs || 'Heavy-Duty Concealed Hinges & 3-Point Lockset',
+          lockModel: d.lockModel || job.shopBooking?.lockModelRequested || 'Doormaster Smart Lock Handle F35 (Biometric & RFID)',
+          unitPrice: Number(d.unitPrice || 0),
+          quantity: Math.max(1, Number(d.quantity || 1)),
+          paymentMethod: d.paymentMethod || job.shopBooking?.paymentMethod || 'momo',
+          paymentAmount: d.paymentAmount,
+          paymentReference: d.paymentReference,
+          isExpanded: idx === 0
+        }))
+        : [
+          {
+            id: `shop_door_edit_${Date.now()}_0`,
+            doorCategory: job.doorCategory || 'Turkey interior series',
+            doorModel: job.doorModel || 'Turkey interior DM001',
+            dimensions: job.dimensions || '2100 × 900 × 45mm',
+            finish: job.finish || 'Walnut Natural Wood Grain',
+            hardwareSpecs: job.hardwareSpecs || 'Heavy-Duty Concealed Hinges & 3-Point Lockset',
+            lockModel: job.shopBooking?.lockModelRequested || 'Doormaster Smart Lock Handle F35 (Biometric & RFID)',
+            unitPrice: Number(job.shopBooking?.amountPaidAtShop || job.financials?.installationFee || 0),
+            quantity: 1,
+            isExpanded: true
+          }
+        ];
+
+    this.selectedShopDoors.set(existingDoors);
+
+    const matchedBranch = this.store.branches().find(
+      b =>
+        (job.shopBooking?.shopId && String(b.id) === String(job.shopBooking.shopId)) ||
+        (job.shopBooking?.branchCode && b.branchCode === job.shopBooking.branchCode) ||
+        (job.shopBooking?.shopBranch && b.shopName === job.shopBooking.shopBranch)
+    );
+
+    if (job.client?.coordinates?.lat && job.client?.coordinates?.lng) {
+      this.selectedShopSiteCoordinates.set({
+        lat: job.client.coordinates.lat,
+        lng: job.client.coordinates.lng
+      });
+    }
+
+    const firstDoor = existingDoors[0];
+    this.bookingForm.patchValue({
+      doorModel: firstDoor.doorModel,
+      doorCategory: firstDoor.doorCategory,
+      lockModel: firstDoor.lockModel,
+      dimensions: firstDoor.dimensions,
+      finish: firstDoor.finish,
+      hardwareSpecs: firstDoor.hardwareSpecs,
+      shopId: String(matchedBranch?.id || job.shopBooking?.shopId || this.activeShop().id || 'dm-branch-obeyeyie'),
+      clientName: job.client?.name || '',
+      clientPhone: job.client?.phone || '',
+      clientEmail: job.client?.email || '',
+      siteAddress: job.client?.siteAddress || '',
+      accessInstructions: job.client?.accessInstructions || '',
+      scheduledDate: (job.scheduledDate || '').slice(0, 10) || new Date(Date.now() + 86400000).toISOString().split('T')[0],
+      estimatedHours: job.estimatedHours || 4,
+      doorPrice: this.totalShopDoorsPrice(),
+      installationFee: job.financials?.installationFee ?? 450,
+      amountPaidAtShop: job.shopBooking?.amountPaidAtShop ?? ((job.financials?.installationFee || 0) + (job.financials?.laborCost || 0)),
+      paymentMethod: (job.shopBooking?.paymentMethod as any) || 'momo',
+      receiptNumber: job.shopBooking?.receiptNumber || `REC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`
+    });
+
+    this.showScheduleModal.set(true);
+  }
+
+  async deleteOrder(job: InstallationJob) {
+    if (this.deletingJobId()) return;
+    const confirmed = await this.alert.confirm(
+      'Delete Shop Order?',
+      `Permanently remove order ${job.id} (${job.client?.name || 'Customer'} — ${job.doorModel}) from the system?`,
+      'Yes, Delete Order',
+      'Cancel',
+      true
+    );
+    if (!confirmed) return;
+
+    this.deletingJobId.set(job.id);
+    try {
+      const ok = await this.store.deleteJob(job.id);
+      if (ok) {
+        this.alert.toastSuccess('Order Deleted', `Order ${job.id} has been removed.`);
+      } else {
+        this.alert.error('Delete Failed', `Could not delete order ${job.id}.`);
+      }
+    } finally {
+      this.deletingJobId.set(null);
+    }
+  }
 
   readonly bookingForm = new FormGroup({
     doorModel: new FormControl<string>('Turkey interior DM001', { nonNullable: true, validators: [Validators.required] }),
@@ -1890,6 +2178,7 @@ export class ShopPortal {
 
   closeScheduleModal() {
     this.showScheduleModal.set(false);
+    this.editingOrder.set(null);
   }
 
   getShopCategoryList(currentCat?: string): string[] {
@@ -1926,8 +2215,8 @@ export class ShopPortal {
     const trimmed = title.trim().toLowerCase();
 
     // 1. Direct match with catalog doors in store
-    const matchedDoor = this.store.doors().find(d => 
-      d.name.toLowerCase() === trimmed || 
+    const matchedDoor = this.store.doors().find(d =>
+      d.name.toLowerCase() === trimmed ||
       (d.modelCode && trimmed.includes(d.modelCode.toLowerCase())) ||
       trimmed.includes(d.name.toLowerCase())
     );
@@ -2076,7 +2365,7 @@ export class ShopPortal {
     }
   }
 
-  submitBooking() {
+  async submitBooking() {
     if (!this.bookingForm.valid || this.selectedShopDoors().length === 0) {
       this.bookingForm.markAllAsTouched();
       this.alert.toastWarning('Incomplete Booking', 'Please select at least one door model and provide client contact details.');
@@ -2089,7 +2378,7 @@ export class ShopPortal {
       ? this.activeShop()
       : this.store.branches().find(b => String(b.id) === val.shopId || b.branchCode === val.shopId) || this.activeShop();
 
-    this.store.bookInstallationByShopManager({
+    const payload = {
       doorModel: doors.map(d => `${d.quantity > 1 ? d.quantity + '× ' : ''}${d.doorModel}`).join('; '),
       doorCategory: primaryDoor.doorCategory,
       doors: doors.map(d => ({
@@ -2102,7 +2391,10 @@ export class ShopPortal {
         lockModel: d.lockModel,
         unitPrice: d.unitPrice,
         quantity: d.quantity,
-        catalogDoorId: d.catalogDoorId
+        catalogDoorId: d.catalogDoorId,
+        paymentMethod: d.paymentMethod,
+        paymentAmount: d.paymentAmount,
+        paymentReference: d.paymentReference
       })),
       lockModel: primaryDoor.lockModel,
       dimensions: primaryDoor.dimensions,
@@ -2120,11 +2412,39 @@ export class ShopPortal {
       scheduledDate: val.scheduledDate,
       estimatedHours: val.estimatedHours,
       doorPrice: 0,
-      installationFee: val.installationFee,
-      amountPaidAtShop: val.amountPaidAtShop,
-      paymentMethod: val.paymentMethod,
+      installationFee: this.totalAccumulatedShopPayment(),
+      amountPaidAtShop: this.totalAccumulatedShopPayment(),
+      paymentMethod: (doors[0]?.paymentMethod || val.paymentMethod || 'momo') as ShopPaymentMethod,
+      paymentMethods: this.accumulatedShopDoorPayments().map(g => g.method),
+      paymentSplits: doors.map((d, idx) => ({
+        id: `shop_door_pay_${d.id || idx}`,
+        method: (d.paymentMethod || 'momo') as ShopPaymentMethod,
+        amount: this.getShopDoorPaymentAmount(d),
+        reference: d.paymentReference || undefined,
+        note: `${d.quantity > 1 ? d.quantity + '× ' : ''}${d.doorModel}`
+      })),
       receiptNumber: val.receiptNumber
-    });
+    };
+
+    const editing = this.editingOrder();
+    if (editing) {
+      if (this.isSavingOrderEdit()) return;
+      this.isSavingOrderEdit.set(true);
+      try {
+        const ok = await this.store.updateShopOrder(editing.id, payload);
+        if (ok) {
+          this.closeScheduleModal();
+          this.alert.toastSuccess('Order Updated', `Order ${editing.id} (${val.clientName}) has been updated.`);
+        } else {
+          this.alert.error('Update Failed', `Could not update order ${editing.id}.`);
+        }
+      } finally {
+        this.isSavingOrderEdit.set(false);
+      }
+      return;
+    }
+
+    this.store.bookInstallationByShopManager(payload);
 
     this.closeScheduleModal();
     this.alert.success(

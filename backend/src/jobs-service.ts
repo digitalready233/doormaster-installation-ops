@@ -1202,6 +1202,30 @@ export async function logSmsToDb(sms: Partial<DbSmsLog>): Promise<DbSmsLog | nul
   }
 }
 
+export async function deleteSmsLogFromDb(id: string): Promise<boolean> {
+  try {
+    const res = await prisma.smsLog.deleteMany({ where: { id } });
+    return res.count > 0;
+  } catch (err) {
+    console.error('[JobsService] Failed deleting SMS log via Prisma:', err);
+    return false;
+  }
+}
+
+export async function clearSmsLogsFromDb(ids?: string[]): Promise<number> {
+  try {
+    if (Array.isArray(ids) && ids.length > 0) {
+      const res = await prisma.smsLog.deleteMany({ where: { id: { in: ids } } });
+      return res.count;
+    }
+    const res = await prisma.smsLog.deleteMany({});
+    return res.count;
+  } catch (err) {
+    console.error('[JobsService] Failed clearing SMS logs via Prisma:', err);
+    return 0;
+  }
+}
+
 export interface DbNotification {
   id: string;
   recipientRole: string;
