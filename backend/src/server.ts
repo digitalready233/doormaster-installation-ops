@@ -43,6 +43,10 @@ import {
   CallMediaType,
   CallSignalType
 } from './call-signaling';
+import {
+  getSmsGatewayConfig,
+  saveSmsGatewayConfig
+} from './sms-config-service';
 
 import {
   authenticateUser,
@@ -58,6 +62,7 @@ import {
 
 import type { AuthTokenPayload, UserRecord } from './auth-service';
 import { createRateLimiter, loginRateLimitKey } from './rate-limit';
+import { createSignoffToken, verifySignoffToken } from './signoff-token';
 
 import {
   getJobsFromDb,
@@ -67,6 +72,8 @@ import {
   backfillJobShopReferences,
   getSmsLogsFromDb,
   logSmsToDb,
+  deleteSmsLogFromDb,
+  clearSmsLogsFromDb,
   saveInstallerTrackSession,
   getInstallerTrackSessions,
   saveDispatchTracking,
@@ -131,7 +138,7 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization', 'x-actor-user-id']
 }));
 
-app.use(express.json());
+app.use(express.json({ limit: '35mb' }));
 
 /**
  * ============================================================================
@@ -1131,6 +1138,198 @@ app.post('/api/sms/log', requireActiveUser, async (req, res) => {
   }
 });
 
+app.delete('/api/sms/logs/:id', requireActiveUser, async (req, res) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!id) {
+      res.status(400).json({ success: false, message: 'SMS log ID is required.' });
+      return;
+    }
+    const deleted = await deleteSmsLogFromDb(id);
+    res.json({ success: true, deleted, id });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: 'Failed to delete SMS log',
+      error: (error as Error).message
+    });
+  }
+});
+
+app.delete('/api/sms/logs', requireActiveUser, async (req, res) => {
+  try {
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : undefined;
+    const count = await clearSmsLogsFromDb(ids);
+    res.json({ success: true, deletedCount: count });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: 'Failed to clear SMS logs',
+      error: (error as Error).message
+    });
+  }
+});
+
+// Get & Save persisted Arkesel SMS Gateway config so all users/roles share it
+app.get('/api/sms/config', requireActiveUser, async (_req, res) => {
+  try {
+    const config = await getSmsGatewayConfig();
+    res.json({ success: true, config });
+  } catch (error) {
+    res.status(500).json({ success: false, message: (error as Error).message });
+  }
+});
+
+app.put('/api/sms/config', requireActiveUser, async (req, res) => {
+  try {
+    const config = await saveSmsGatewayConfig(req.body || {});
+    res.json({ success: true, config, message: 'Arkesel SMS gateway configuration saved.' });
+  } catch (error) {
+    res.status(500).json({ success: false, message: (error as Error).message });
+  }
+});
+
+// Send real SMS via Arkesel SMS API v2 (https://developers.arkesel.com/)
+app.post('/api/sms/send', requireActiveUser, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const savedConfig = await getSmsGatewayConfig();
+    const rawPhone = String(body.recipientPhone || '').trim();
+    const message = String(body.message || body.messageText || '').trim();
+    const sender = String(body.senderId || savedConfig.senderId || process.env['ARKESEL_SENDER_ID'] || 'DoorMaster').trim().slice(0, 11) || 'DoorMaster';
+    const apiKey = String(body.apiKey || savedConfig.apiKey || process.env['ARKESEL_API_KEY'] || '').trim();
+    const sandbox = body.sandbox !== undefined ? Boolean(body.sandbox) : Boolean(savedConfig.simulationMode);
+    const triggerEvent = String(body.triggerEvent || 'test_ping');
+    const actorUserId = String((req as any).user?.id || '');
+    const recipientUserId = String(body.recipientUserId || '').trim();
+
+    // Enforce SMS Active preference for programmed SMS (both sender and recipient)
+    if (triggerEvent !== 'test_ping') {
+      const mutedSet = new Set(savedConfig.mutedUserIds || []);
+      if (actorUserId && mutedSet.has(actorUserId)) {
+        res.status(200).json({
+          success: true,
+          skipped: true,
+          message: 'Programmed SMS skipped because sending user has SMS turned off.'
+        });
+        return;
+      }
+      if (recipientUserId && mutedSet.has(recipientUserId)) {
+        res.status(200).json({
+          success: true,
+          skipped: true,
+          message: 'Programmed SMS skipped because recipient user has SMS turned off.'
+        });
+        return;
+      }
+    }
+
+    if (!rawPhone || !message) {
+      res.status(400).json({
+        success: false,
+        message: 'Recipient phone number and message are required.'
+      });
+      return;
+    }
+
+    if (!apiKey) {
+      res.status(400).json({
+        success: false,
+        message: 'Arkesel API Key is required. Enter your Arkesel API Key in SMS Gateway Credentials.'
+      });
+      return;
+    }
+
+    // Normalize phone number to international digits format expected by Arkesel (e.g. 233241000001)
+    let digits = rawPhone.replace(/[^\d+]/g, '');
+    if (digits.startsWith('+')) digits = digits.slice(1);
+    if (digits.startsWith('00')) digits = digits.slice(2);
+    if (digits.startsWith('0') && digits.length === 10) {
+      digits = `233${digits.slice(1)}`;
+    } else if (digits.length === 9 && /^[25]/.test(digits)) {
+      digits = `233${digits}`;
+    }
+
+    const arkeselPayload: Record<string, unknown> = {
+      sender,
+      message,
+      recipients: [digits]
+    };
+    if (sandbox) {
+      arkeselPayload['sandbox'] = true;
+    }
+
+    const arkeselRes = await fetch('https://sms.arkesel.com/api/v2/sms/send', {
+      method: 'POST',
+      headers: {
+        'api-key': apiKey,
+        'Content-Type': 'application/json',
+        'Accept': 'application/json'
+      },
+      body: JSON.stringify(arkeselPayload)
+    });
+
+    const arkeselText = await arkeselRes.text();
+    let arkeselData: any = null;
+    try {
+      arkeselData = arkeselText ? JSON.parse(arkeselText) : null;
+    } catch {
+      arkeselData = { raw: arkeselText };
+    }
+
+    const delivered = arkeselRes.ok && (arkeselData?.status === 'success' || arkeselData?.code === 'ok' || arkeselRes.status === 200);
+    const providerRef = arkeselData?.data?.[0]?.id
+      || arkeselData?.id
+      || (sandbox ? 'ARKESEL-SANDBOX' : (delivered ? 'ARKESEL-V2' : 'ARKESEL-FAILED'));
+
+    const logEntry = {
+      id: String(body.id || `SMS-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`),
+      recipientPhone: rawPhone,
+      recipientRole: String(body.recipientRole || (req as any).user?.role || 'manager'),
+      recipientName: String(body.recipientName || 'Recipient'),
+      senderId: sender,
+      messageText: message,
+      triggerEvent: String(body.triggerEvent || 'test_ping'),
+      status: delivered ? (sandbox ? 'simulated' : 'sent') : 'failed',
+      providerRef: String(providerRef),
+      timestamp: new Date().toISOString(),
+      jobId: body.jobId ? String(body.jobId) : undefined
+    };
+
+    let savedLog = logEntry;
+    try {
+      savedLog = (await logSmsToDb(logEntry as any)) as any;
+    } catch (dbErr) {
+      console.warn('[SMS] Failed to log Arkesel SMS to DB:', dbErr);
+    }
+
+    if (!delivered) {
+      const errMsg = arkeselData?.message || arkeselData?.error || `Arkesel rejected the SMS request (HTTP ${arkeselRes.status}).`;
+      res.status(arkeselRes.status >= 400 ? arkeselRes.status : 502).json({
+        success: false,
+        message: errMsg,
+        log: savedLog,
+        arkesel: arkeselData
+      });
+      return;
+    }
+
+    res.status(200).json({
+      success: true,
+      message: sandbox
+        ? `Arkesel sandbox test succeeded for ${rawPhone}.`
+        : `SMS sent via Arkesel to ${rawPhone}.`,
+      log: savedLog,
+      arkesel: arkeselData
+    });
+  } catch (error) {
+    res.status(502).json({
+      success: false,
+      message: `Failed to reach Arkesel SMS API: ${(error as Error).message}`
+    });
+  }
+});
+
 /**
  * ============================================================================
  * NOTIFICATIONS API
@@ -1414,6 +1613,263 @@ app.post('/api/signoff', requireActiveUser, async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Failed to save customer signoff',
+      error: (error as Error).message
+    });
+  }
+});
+
+/**
+ * Generate a cryptographically signed customer verification link for a specific job.
+ */
+app.post('/api/jobs/:id/signoff-link', requireActiveUser, async (req, res) => {
+  try {
+    const jobId = String(req.params['id'] || '').trim();
+    if (!jobId) {
+      res.status(400).json({ success: false, message: 'Job ID is required.' });
+      return;
+    }
+
+    const token = createSignoffToken(jobId);
+    const verifyPath = `/verify/${encodeURIComponent(jobId)}/${encodeURIComponent(token)}`;
+
+    const rawOrigin = String(req.body?.origin || req.headers.origin || process.env['FRONTEND_URL'] || '').trim();
+    const safeOrigin = /^https?:\/\/[^/\s]+$/i.test(rawOrigin) ? rawOrigin.replace(/\/+$/, '') : '';
+    const url = safeOrigin ? `${safeOrigin}${verifyPath}` : verifyPath;
+
+    res.status(200).json({
+      success: true,
+      jobId,
+      token,
+      path: verifyPath,
+      url
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: 'Failed to generate customer verification link',
+      error: (error as Error).message
+    });
+  }
+});
+
+function buildPublicVerificationJobPayload(job: any) {
+  const existingSignoff =
+    job.customerSignoff ||
+    (job.customerSignoffRecord
+      ? {
+          clientName: job.customerSignoffRecord.clientName,
+          rating: job.customerSignoffRecord.rating,
+          feedback: job.customerSignoffRecord.feedback || '',
+          signatureDataUrl: job.customerSignoffRecord.signatureDataUrl || '',
+          signedAt:
+            job.customerSignoffRecord.signedAt instanceof Date
+              ? job.customerSignoffRecord.signedAt.toISOString()
+              : String(job.customerSignoffRecord.signedAt || '')
+        }
+      : null);
+
+  const rawDoors = Array.isArray(job.doors) ? job.doors : [];
+  const safeDoors = rawDoors.map((d: any) => ({
+    doorModel: d?.doorModel || d?.doorName || job.doorName || 'Door Installation',
+    doorCategory: d?.doorCategory || job.doorCategory || '',
+    quantity: Number(d?.quantity) || 1,
+    dimensions: d?.dimensions || job.doorDimensions || '',
+    finish: d?.finish || job.finish || ''
+  }));
+
+  const checklist = Array.isArray(job.hardwareChecklist) ? job.hardwareChecklist : [];
+  const completedChecklist = checklist.filter((item: any) => Boolean(item?.completed)).length;
+
+  const rawPhotos = Array.isArray(job.photos) ? job.photos : [];
+  const safePhotos = rawPhotos
+    .filter((p: any) => p && typeof p.url === 'string' && p.url.trim().length > 0)
+    .slice(0, 12)
+    .map((p: any) => ({
+      id: p.id,
+      type: p.type || 'after',
+      url: p.url,
+      mediaType: p.mediaType || (String(p.url).startsWith('data:video/') ? 'video' : 'image'),
+      caption: p.caption || '',
+      timestamp: p.timestamp || ''
+    }));
+
+  return {
+    id: job.id,
+    jobNumber: job.jobNumber || job.id,
+    doorModel: job.doorName || safeDoors[0]?.doorModel || 'Door Installation',
+    doorCategory: job.doorCategory || safeDoors[0]?.doorCategory || '',
+    doorDimensions: job.doorDimensions || safeDoors[0]?.dimensions || '',
+    finish: job.finish || safeDoors[0]?.finish || '',
+    lockModel: job.lockModel || '',
+    doors: safeDoors,
+    clientName: job.client?.name || job.clientName || 'Valued Client',
+    clientPhone: job.client?.phone || job.clientPhone || '',
+    siteAddress: job.client?.siteAddress || job.address || '',
+    shopBranch: job.shopBranch || job.shopBooking?.shopBranch || 'DoorMaster Ghana',
+    assignedInstallerName: job.assignedInstallerName || job.assignedInstaller?.name || 'DoorMaster Technician',
+    scheduledTime: job.scheduledTime || '',
+    status: job.status || 'completed',
+    checklistCompleted: completedChecklist,
+    checklistTotal: checklist.length,
+    photos: safePhotos,
+    customerSignoff: existingSignoff
+  };
+}
+
+/**
+ * Secured public customer verification endpoint (authenticated by HMAC token bound to jobId).
+ */
+app.get('/api/public/verify-install/:jobId/:token', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const jobId = String(req.params['jobId'] || '').trim();
+    const token = String(req.params['token'] || '').trim();
+
+    if (!verifySignoffToken(jobId, token)) {
+      res.status(403).json({
+        success: false,
+        message: 'Invalid or unauthorized verification link.'
+      });
+      return;
+    }
+
+    const job = await getJobByIdWithRelations(jobId);
+    if (!job) {
+      res.status(404).json({
+        success: false,
+        message: 'Installation task could not be found.'
+      });
+      return;
+    }
+
+    res.status(200).json({
+      success: true,
+      job: buildPublicVerificationJobPayload(job)
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: 'Failed to load installation verification details',
+      error: (error as Error).message
+    });
+  }
+});
+
+/**
+ * Submit customer remark, rating, and digital signature via secured verification link.
+ */
+app.post('/api/public/verify-install/:jobId/:token', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const jobId = String(req.params['jobId'] || '').trim();
+    const token = String(req.params['token'] || '').trim();
+
+    if (!verifySignoffToken(jobId, token)) {
+      res.status(403).json({
+        success: false,
+        message: 'Invalid or unauthorized verification link.'
+      });
+      return;
+    }
+
+    const job = await getJobByIdWithRelations(jobId);
+    if (!job) {
+      res.status(404).json({
+        success: false,
+        message: 'Installation task could not be found.'
+      });
+      return;
+    }
+
+    const existing = buildPublicVerificationJobPayload(job).customerSignoff;
+    if (existing && existing.signatureDataUrl) {
+      res.status(200).json({
+        success: true,
+        alreadySigned: true,
+        customerSignoff: existing,
+        job: buildPublicVerificationJobPayload(job),
+        message: 'This installation has already been verified and archived.'
+      });
+      return;
+    }
+
+    const clientName = String(req.body?.clientName || '').trim();
+    const feedback = String(req.body?.feedback || '').trim() || 'Installation completed to satisfaction.';
+    const signatureDataUrl = String(req.body?.signatureDataUrl || '').trim();
+    const rating = Math.min(5, Math.max(1, Math.round(Number(req.body?.rating) || 5)));
+
+    if (clientName.length < 2) {
+      res.status(400).json({
+        success: false,
+        message: 'Please provide your full name (at least 2 characters).'
+      });
+      return;
+    }
+
+    if (!signatureDataUrl.startsWith('data:image/')) {
+      res.status(400).json({
+        success: false,
+        message: 'A valid digital signature is required to complete verification.'
+      });
+      return;
+    }
+
+    const signedAt = new Date().toISOString();
+    const signoffPayload = {
+      clientName,
+      rating,
+      feedback,
+      signatureDataUrl,
+      signedAt
+    };
+
+    await saveCustomerSignoff({
+      jobId,
+      clientName,
+      clientPhone: (job.client as any)?.phone || job.clientPhone || null,
+      rating,
+      feedback,
+      signatureDataUrl,
+      satisfactionLevel: rating >= 4 ? 'Excellent' : 'Satisfactory',
+      signedAt
+    });
+
+    await prisma.installationJob.update({
+      where: { id: jobId },
+      data: {
+        customerSignoff: signoffPayload,
+        status: job.status === 'bonus_awarded' ? 'bonus_awarded' : 'completed'
+      }
+    });
+
+    // Notify operations management and accounting that the customer signed off remotely
+    void saveNotificationToDb({
+      recipientRole: 'manager',
+      title: 'Installation Verified by Customer',
+      message: `${clientName} submitted customer verification for ${job.doorName} (${jobId}) with a ${rating}/5 rating.`,
+      type: 'installation_verified',
+      jobId
+    });
+    void saveNotificationToDb({
+      recipientRole: 'account_officer',
+      title: 'Customer Verified - Archival Certificate Signed',
+      message: `Job ${jobId} has been digitally signed by ${clientName} (${rating}/5 ★).`,
+      type: 'installation_verified',
+      jobId
+    });
+
+    const refreshed = await getJobByIdWithRelations(jobId);
+
+    res.status(201).json({
+      success: true,
+      customerSignoff: signoffPayload,
+      job: refreshed ? buildPublicVerificationJobPayload(refreshed) : buildPublicVerificationJobPayload({ ...job, customerSignoff: signoffPayload, status: 'completed' }),
+      message: 'Customer Verification Archival Certificate recorded successfully.'
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: 'Failed to submit customer verification',
       error: (error as Error).message
     });
   }

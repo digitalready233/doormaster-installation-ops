@@ -15,7 +15,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { ReactiveFormsModule, FormGroup, FormControl, Validators, FormsModule } from '@angular/forms';
 import { InstallationStore } from '../../services/installation.store';
 import { AlertService } from '../../services/alert.service';
-import { JobDoorItem } from '../../models/installation.model';
+import { JobDoorItem, ShopPaymentMethod, ShopPaymentSplit } from '../../models/installation.model';
 
 import { ClientLocationMap, ClientLocationResult } from '../client-location-map/client-location-map';
 import { PhoneInputComponent } from '../phone-input/phone-input';
@@ -240,7 +240,7 @@ export interface EditableDoorItem extends JobDoorItem {
       <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-3xl w-full overflow-hidden flex flex-col max-h-[95vh] sm:max-h-[92vh] text-slate-900 dark:text-slate-100">
         
         <!-- Modal Header -->
-        <div class="px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/80 dark:bg-slate-950/80">
+        <div class="px-3 sm:px-4 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/80 dark:bg-slate-950/80">
           <div class="flex items-center gap-3">
             <div class="w-9 h-9 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex items-center justify-center shadow-xs">
               <mat-icon class="!text-lg !w-5 !h-5">door_front</mat-icon>
@@ -314,6 +314,12 @@ export interface EditableDoorItem extends JobDoorItem {
                             </h5>
                             <span class="text-[9px] sm:text-[10px] font-semibold px-2 py-0.2 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
                               {{ door.doorCategory }}
+                            </span>
+                            <span class="text-[9px] sm:text-[10px] font-bold px-2 py-0.2 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70">
+                              {{ getPaymentMethodLabel(door.paymentMethod || 'momo') }}
+                            </span>
+                            <span class="text-[10px] font-mono font-extrabold text-emerald-700 dark:text-emerald-400">
+                              ₵{{ getDoorPaymentAmount(door).toLocaleString() }}
                             </span>
                           </div>
                           <p class="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 font-mono mt-0.5 truncate">
@@ -522,6 +528,53 @@ export interface EditableDoorItem extends JobDoorItem {
                             +₵{{ getLockExtraPrice(door) }} / door
                           </span>
                         </label>
+
+                        <!-- Per-Door Payment Method & Amount -->
+                        <div class="pt-2 mt-1 border-t border-teal-200/60 dark:border-teal-800/50 space-y-1.5">
+                          <div class="flex items-center justify-between gap-2">
+                            <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
+                              <mat-icon class="!text-xs !w-3.5 !h-3.5">payments</mat-icon>
+                              <span>Payment for Door #{{ i + 1 }}</span>
+                            </span>
+                            <span class="text-[10px] font-mono font-bold text-slate-600 dark:text-slate-300">
+                              Suggested: ₵{{ ((door.installationPrice ?? 250) * door.quantity).toLocaleString() }}
+                            </span>
+                          </div>
+                          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                            <div class="sm:col-span-5">
+                              <select
+                                [value]="door.paymentMethod || 'momo'"
+                                (change)="updateDoorPaymentMethod(i, $event)"
+                                class="w-full text-[11px] px-2.5 py-1.5 border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-semibold cursor-pointer"
+                                [attr.aria-label]="'Payment method for Door ' + (i + 1)"
+                              >
+                                @for (opt of paymentMethodOptions; track opt.value) {
+                                  <option [value]="opt.value">{{ opt.label }}</option>
+                                }
+                              </select>
+                            </div>
+                            <div class="sm:col-span-3">
+                              <input
+                                type="number"
+                                min="0"
+                                [value]="door.paymentAmount ?? ((door.installationPrice ?? 250) * door.quantity)"
+                                (input)="updateDoorPaymentAmount(i, $event)"
+                                placeholder="Amount (₵)"
+                                class="w-full text-[11px] px-2.5 py-1.5 border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 font-mono font-bold"
+                                [attr.aria-label]="'Payment amount for Door ' + (i + 1)"
+                              />
+                            </div>
+                            <div class="sm:col-span-4">
+                              <input
+                                type="text"
+                                [value]="door.paymentReference || ''"
+                                (input)="updateDoorPaymentReference(i, $event)"
+                                placeholder="Receipt / Ref (optional)"
+                                class="w-full text-[11px] px-2.5 py-1.5 border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-mono"
+                              />
+                            </div>
+                          </div>
+                        </div>
                       </div>
 
                       <!-- Read-Only Door Information (Flat Summary) -->
@@ -786,43 +839,48 @@ export interface EditableDoorItem extends JobDoorItem {
               </span>
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 dark:bg-slate-800/50 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
-              <div>
-                <label for="jobInstallationFee" class="block text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">
-                  Installation Fee (₵) *
-                </label>
-                <input 
-                  id="jobInstallationFee" 
-                  type="number" 
-                  min="0"
-                  formControlName="installationFee" 
-                  class="w-full text-xs px-2.5 py-1.5 border border-slate-200 dark:border-slate-700 rounded-lg font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-bold" 
-                />
+            <div class="bg-slate-50 dark:bg-slate-800/50 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 space-y-3">
+              <!-- Accumulated Payment Methods Breakdown -->
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                    Accumulated Payment Methods ({{ accumulatedDoorPayments().length }})
+                  </span>
+                  <span class="text-[10px] font-mono font-semibold text-slate-500 dark:text-slate-400">
+                    {{ selectedDoors().length }} Door Group(s) · {{ totalDoorsCount() }} Unit(s)
+                  </span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  @for (group of accumulatedDoorPayments(); track group.method) {
+                    <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                      <div class="min-w-0">
+                        <div class="text-xs font-bold text-slate-900 dark:text-white truncate">
+                          {{ group.label }}
+                        </div>
+                        <div class="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                          {{ group.units }} unit(s)
+                        </div>
+                      </div>
+                      <span class="text-xs font-mono font-extrabold text-emerald-700 dark:text-emerald-400 shrink-0">
+                        ₵{{ group.totalAmount.toLocaleString() }}
+                      </span>
+                    </div>
+                  }
+                </div>
               </div>
 
-              <div>
-                <label for="jobPaymentMethod" class="block text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">
-                  Payment Method *
-                </label>
-                <select 
-                  id="jobPaymentMethod"
-                  formControlName="paymentMethod"
-                  class="w-full text-xs px-2.5 py-1.5 border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-medium cursor-pointer"
-                >
-                  <option value="momo">MTN / Telecel MoMo</option>
-                  <option value="cash">Counter Cash</option>
-                  <option value="pos_card">POS Terminal (Card)</option>
-                  <option value="bank_transfer">Bank Transfer</option>
-                  <option value="dm_door">DM Door</option>
-                </select>
-              </div>
-
-              <div>
-                <label class="block text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">
-                  Total (₵)
-                </label>
-                <div class="text-sm font-black font-mono text-emerald-600 dark:text-emerald-400 pt-1">
-                  ₵{{ (+(jobForm.value.installationFee || 0)).toLocaleString() }}
+              <!-- Total Summary Row -->
+              <div class="pt-2.5 border-t border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                  <span class="font-bold uppercase text-[10px] tracking-wider text-slate-500 dark:text-slate-400">
+                    Total Accumulated Installation Fee
+                  </span>
+                </div>
+                <div class="flex items-center gap-2">
+                  <span class="text-base font-black font-mono text-emerald-600 dark:text-emerald-400">
+                    ₵{{ totalAccumulatedPayment().toLocaleString() }}
+                  </span>
                 </div>
               </div>
             </div>
@@ -836,7 +894,7 @@ export interface EditableDoorItem extends JobDoorItem {
               <span class="font-bold text-slate-900 dark:text-white">{{ totalDoorsCount() }} Door(s)</span>
               <span>·</span>
               <span class="text-emerald-600 dark:text-emerald-400 font-bold">
-                ₵{{ (+(jobForm.value.installationFee || 0)).toLocaleString() }} Installation Fee
+                ₵{{ totalAccumulatedPayment().toLocaleString() }} Total ({{ accumulatedDoorPayments().length }} {{ accumulatedDoorPayments().length === 1 ? 'Method' : 'Methods' }})
               </span>
             </div>
 
@@ -967,13 +1025,100 @@ export class NewJobModal {
     });
   }
 
+  readonly paymentMethodOptions: Array<{ value: ShopPaymentMethod; label: string }> = [
+    { value: 'momo', label: 'MTN / Telecel MoMo' },
+    { value: 'cash', label: 'Counter Cash' },
+    { value: 'pos_card', label: 'POS Terminal (Card)' },
+    { value: 'bank_transfer', label: 'Bank Transfer' },
+    { value: 'dm_door', label: 'DM Door' }
+  ];
+
+  readonly selectedPaymentSplits = signal<ShopPaymentSplit[]>([]);
+
+  getPaymentMethodLabel(method: ShopPaymentMethod): string {
+    return this.paymentMethodOptions.find(o => o.value === method)?.label || method;
+  }
+
+  getDoorPaymentAmount(door: EditableDoorItem): number {
+    return door.paymentAmount !== undefined
+      ? Number(door.paymentAmount)
+      : ((door.installationPrice ?? 250) * door.quantity);
+  }
+
+  readonly accumulatedDoorPayments = computed(() => {
+    const map = new Map<ShopPaymentMethod, { method: ShopPaymentMethod; label: string; units: number; totalAmount: number }>();
+    for (const d of this.selectedDoors()) {
+      const method = (d.paymentMethod || 'momo') as ShopPaymentMethod;
+      const amt = this.getDoorPaymentAmount(d);
+      const existing = map.get(method);
+      if (existing) {
+        existing.units += d.quantity;
+        existing.totalAmount += amt;
+      } else {
+        map.set(method, {
+          method,
+          label: this.getPaymentMethodLabel(method),
+          units: d.quantity,
+          totalAmount: amt
+        });
+      }
+    }
+    return Array.from(map.values());
+  });
+
+  readonly totalAccumulatedPayment = computed(() =>
+    this.selectedDoors().reduce((sum, d) => sum + this.getDoorPaymentAmount(d), 0)
+  );
+
+  updateDoorPaymentMethod(index: number, event: Event) {
+    const method = (event.target as HTMLSelectElement).value as ShopPaymentMethod;
+    this.selectedDoors.update(doors =>
+      doors.map((d, i) => (i === index ? { ...d, paymentMethod: method } : d))
+    );
+    this.syncPaymentSplitsFromDoors();
+  }
+
+  updateDoorPaymentAmount(index: number, event: Event) {
+    const amount = Math.max(0, Number((event.target as HTMLInputElement).value || 0));
+    this.selectedDoors.update(doors =>
+      doors.map((d, i) => (i === index ? { ...d, paymentAmount: amount } : d))
+    );
+    this.syncPaymentSplitsFromDoors();
+  }
+
+  updateDoorPaymentReference(index: number, event: Event) {
+    const ref = (event.target as HTMLInputElement).value || '';
+    this.selectedDoors.update(doors =>
+      doors.map((d, i) => (i === index ? { ...d, paymentReference: ref } : d))
+    );
+    this.syncPaymentSplitsFromDoors();
+  }
+
+  private syncPaymentSplitsFromDoors() {
+    const doors = this.selectedDoors();
+    const splits: ShopPaymentSplit[] = doors.map((d, idx) => ({
+      id: `door_pay_${d.id || idx}`,
+      method: (d.paymentMethod || this.jobForm.value.paymentMethod || 'momo') as ShopPaymentMethod,
+      amount: d.paymentAmount !== undefined ? Number(d.paymentAmount) : ((d.installationPrice ?? 250) * d.quantity),
+      reference: d.paymentReference || undefined,
+      note: `${d.quantity > 1 ? d.quantity + '× ' : ''}${d.doorModel}`
+    }));
+    this.selectedPaymentSplits.set(splits);
+    if (splits.length > 0) {
+      this.jobForm.patchValue({ paymentMethod: splits[0].method }, { emitEvent: false });
+      const totalAmt = splits.reduce((sum, s) => sum + Number(s.amount || 0), 0);
+      this.jobForm.controls.installationFee.setValue(totalAmt, { emitEvent: false });
+    }
+  }
+
   private syncInstallationFeeFromDoors(force = false) {
     if (!force && this.jobForm.controls.installationFee.dirty) return;
     const total = this.selectedDoors().reduce(
-      (sum, d) => sum + ((d.installationPrice ?? 250) * d.quantity),
+      (sum, d) => sum + (d.paymentAmount !== undefined ? Number(d.paymentAmount) : ((d.installationPrice ?? 250) * d.quantity)),
       0
     );
     this.jobForm.controls.installationFee.setValue(total);
+    this.syncPaymentSplitsFromDoors();
   }
 
   getDoorCategoriesForItem(currentCategory?: string): string[] {
@@ -1189,204 +1334,215 @@ export class NewJobModal {
       const inferred = inferInstallationOption(catDoor.name, catDoor.category);
       const targetSeries = catDoor.installationSeries ?? inferred?.series;
       const lowestVariant = targetSeries ? this.getLowestPriceVariant(targetSeries) : undefined;
-        const draftDoor: EditableDoorItem = {
-          id: `door_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+      const draftDoor: EditableDoorItem = {
+        id: `door_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        catalogDoorId: catDoor.id,
+        doorCategory: catDoor.category,
+        doorModel: `${catDoor.name} (${catDoor.modelCode})`,
+        dimensions: catDoor.dimensions,
+        finish: catDoor.finish,
+        hardwareSpecs: catDoor.hardwareSpecs,
+        lockModel: 'Doormaster Smart Lock Handle F35 (Biometric & RFID)',
+        unitPrice: catDoor.unitPrice,
+        installationSeries: targetSeries,
+        installationVariant: lowestVariant?.keyword,
+        includeLockExtra: inheritLockExtra,
+        quantity: 1,
+        isExpanded: true
+      };
+      const basePrice = lowestVariant?.price ?? catDoor.installationPrice ?? inferred?.price ?? computeDefaultInstallationPrice(catDoor.name, catDoor.category);
+      newDoor = {
+        ...draftDoor,
+        installationPrice: this.withLockExtra(draftDoor, basePrice)
+      };
+    } else {
+      const draftDoor: EditableDoorItem = {
+        id: `door_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        doorCategory: '',
+        doorModel: 'Select a door model',
+        dimensions: '—',
+        finish: '—',
+        hardwareSpecs: '—',
+        lockModel: 'Doormaster Smart Lock Handle F35 (Biometric & RFID)',
+        unitPrice: 0,
+        includeLockExtra: inheritLockExtra,
+        quantity: 1,
+        isExpanded: true
+      };
+      newDoor = {
+        ...draftDoor,
+        installationPrice: this.withLockExtra(draftDoor, 250)
+      };
+    }
+
+    this.selectedDoors.update(doors => [...doors.map(d => ({ ...d, isExpanded: false })), newDoor]);
+    this.syncInstallationFeeFromDoors();
+  }
+
+  removeDoor(index: number) {
+    if (this.selectedDoors().length <= 1) return;
+    this.selectedDoors.update(doors => doors.filter((_, i) => i !== index));
+    this.syncInstallationFeeFromDoors();
+  }
+
+  changeDoorQty(index: number, delta: number) {
+    this.selectedDoors.update(doors => {
+      return doors.map((d, i) => {
+        if (i !== index) return d;
+        const newQty = Math.max(1, d.quantity + delta);
+        return { ...d, quantity: newQty };
+      });
+    });
+    this.syncInstallationFeeFromDoors();
+  }
+
+  onDoorCatalogPick(index: number, event: Event) {
+    const doorId = (event.target as HTMLSelectElement).value;
+    if (!doorId) return;
+    const catDoor = this.store.doors().find(d => d.id === doorId);
+    if (!catDoor) return;
+
+    const inferred = inferInstallationOption(catDoor.name, catDoor.category);
+    const targetSeries = catDoor.installationSeries ?? inferred?.series;
+    const lowestVariant = this.getLowestPriceVariant(targetSeries);
+
+    this.selectedDoors.update(doors => {
+      return doors.map((d, i) => {
+        if (i !== index) return d;
+        const nextDoor: EditableDoorItem = {
+          ...d,
           catalogDoorId: catDoor.id,
           doorCategory: catDoor.category,
           doorModel: `${catDoor.name} (${catDoor.modelCode})`,
           dimensions: catDoor.dimensions,
           finish: catDoor.finish,
           hardwareSpecs: catDoor.hardwareSpecs,
-          lockModel: 'Doormaster Smart Lock Handle F35 (Biometric & RFID)',
           unitPrice: catDoor.unitPrice,
           installationSeries: targetSeries,
-          installationVariant: lowestVariant?.keyword,
-          includeLockExtra: inheritLockExtra,
-          quantity: 1,
-          isExpanded: true
+          installationVariant: lowestVariant?.keyword
         };
         const basePrice = lowestVariant?.price ?? catDoor.installationPrice ?? inferred?.price ?? computeDefaultInstallationPrice(catDoor.name, catDoor.category);
-        newDoor = {
-          ...draftDoor,
-          installationPrice: this.withLockExtra(draftDoor, basePrice)
+        return {
+          ...nextDoor,
+          installationPrice: this.withLockExtra(nextDoor, basePrice)
         };
-      } else {
-          const draftDoor: EditableDoorItem = {
-            id: `door_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-            doorCategory: '',
-            doorModel: 'Select a door model',
-            dimensions: '—',
-            finish: '—',
-            hardwareSpecs: '—',
-            lockModel: 'Doormaster Smart Lock Handle F35 (Biometric & RFID)',
-            unitPrice: 0,
-            includeLockExtra: inheritLockExtra,
-            quantity: 1,
-            isExpanded: true
-          };
-          newDoor = {
-            ...draftDoor,
-            installationPrice: this.withLockExtra(draftDoor, 250)
-          };
-        }
+      });
+    });
+    this.syncInstallationFeeFromDoors(true);
+  }
 
-        this.selectedDoors.update(doors => [...doors.map(d => ({ ...d, isExpanded: false })), newDoor]);
-        this.syncInstallationFeeFromDoors();
-      }
-
-      removeDoor(index: number) {
-        if (this.selectedDoors().length <= 1) return;
-        this.selectedDoors.update(doors => doors.filter((_, i) => i !== index));
-        this.syncInstallationFeeFromDoors();
-      }
-
-      changeDoorQty(index: number, delta: number) {
-        this.selectedDoors.update(doors => {
-          return doors.map((d, i) => {
-            if (i !== index) return d;
-            const newQty = Math.max(1, d.quantity + delta);
-            return { ...d, quantity: newQty };
-          });
-        });
-        this.syncInstallationFeeFromDoors();
-      }
-
-      onDoorCatalogPick(index: number, event: Event) {
-        const doorId = (event.target as HTMLSelectElement).value;
-        if (!doorId) return;
-        const catDoor = this.store.doors().find(d => d.id === doorId);
-        if (!catDoor) return;
-
-        const inferred = inferInstallationOption(catDoor.name, catDoor.category);
-        const targetSeries = catDoor.installationSeries ?? inferred?.series;
-        const lowestVariant = this.getLowestPriceVariant(targetSeries);
-
-        this.selectedDoors.update(doors => {
-          return doors.map((d, i) => {
-            if (i !== index) return d;
-            const nextDoor: EditableDoorItem = {
-              ...d,
-              catalogDoorId: catDoor.id,
-              doorCategory: catDoor.category,
-              doorModel: `${catDoor.name} (${catDoor.modelCode})`,
-              dimensions: catDoor.dimensions,
-              finish: catDoor.finish,
-              hardwareSpecs: catDoor.hardwareSpecs,
-              unitPrice: catDoor.unitPrice,
-              installationSeries: targetSeries,
-              installationVariant: lowestVariant?.keyword
-            };
-            const basePrice = lowestVariant?.price ?? catDoor.installationPrice ?? inferred?.price ?? computeDefaultInstallationPrice(catDoor.name, catDoor.category);
-            return {
-              ...nextDoor,
-              installationPrice: this.withLockExtra(nextDoor, basePrice)
-            };
-          });
-        });
-        this.syncInstallationFeeFromDoors(true);
-      }
-
-      handleCreateJob() {
-        if (this.jobForm.invalid || this.selectedDoors().length === 0) {
-          this.jobForm.markAllAsTouched();
-          this.alert.toastWarning('Incomplete Job Details', 'Please select at least one door and complete the client details.');
-          return;
-        }
-        if (this.selectedDoors().some(d => !d.catalogDoorId && d.doorModel === 'Select a door model')) {
-          this.alert.toastWarning('Door Not Selected', 'Please select a door model from the Preset Model Template dropdown.');
-          return;
-        }
-
-        const val = this.jobForm.getRawValue();
-        const doors = this.selectedDoors();
-        const primaryDoor = doors[0];
-
-        // Summary title reflecting multiple door count
-        const doorSummary = doors.length === 1
-          ? primaryDoor.doorModel
-          : `${doors.length} Doors (${doors.map(d => `${d.quantity > 1 ? d.quantity + 'x ' : ''}${d.doorModel.split(' ')[0]}`).join(', ')})`;
-
-        const installationFee = Number(val.installationFee) || 0;
-        const laborCost = 0;
-        const totalInstallAndLabor = installationFee;
-        const now = new Date().toISOString();
-        const receiptRef = `SHP-REC-${Math.floor(10000 + Math.random() * 90000)}`;
-
-        const createdJob = this.store.createJob({
-          title: `${doorSummary} Installation - ${val.clientName}`,
-          doorCategory: primaryDoor.doorCategory,
-          doorModel: doors.map(d => `${d.quantity > 1 ? d.quantity + '× ' : ''}${d.doorModel}`).join('; '),
-          doors: doors.map(d => ({
-            id: d.id,
-            doorModel: d.doorModel,
-            doorCategory: d.doorCategory,
-            dimensions: d.dimensions,
-            finish: d.finish,
-            hardwareSpecs: d.hardwareSpecs,
-            lockModel: d.lockModel,
-            unitPrice: d.unitPrice,
-            quantity: d.quantity,
-            catalogDoorId: d.catalogDoorId
-          })),
-          dimensions: primaryDoor.dimensions,
-          finish: primaryDoor.finish,
-          hardwareSpecs: primaryDoor.hardwareSpecs,
-          lockModel: primaryDoor.lockModel,
-          shopBranch: val.shopBranch || this.store.shopLocation().shopName,
-          status: 'booked_at_shop',
-          assignedInstallerId: null,
-          assignedInstallerName: null,
-          assignedInstallerIds: [],
-          assignedInstallerNames: [],
-          assignedInstallers: [],
-          installerAssignmentStatus: 'pending',
-          installerAutoAccepted: false,
-          shopBooking: {
-            bookedByShopManager: `${this.store.currentUser().name} (${this.store.currentUser().email})`,
-            shopBranch: val.shopBranch || this.store.shopLocation().shopName,
-            bookingTimestamp: now,
-            lockModelRequested: primaryDoor.lockModel || 'Doormaster Smart Lock Handle F35 (Biometric & RFID)',
-            amountPaidAtShop: totalInstallAndLabor,
-            paymentMethod: val.paymentMethod,
-            receiptNumber: receiptRef,
-            paymentStatus: 'paid_in_full',
-            accountantVerified: false
-          },
-          client: {
-            id: `cli_${Date.now()}`,
-            name: val.clientName,
-            phone: val.clientPhone,
-            email: val.clientEmail || `${val.clientName.toLowerCase().replace(/[^a-z0-9]/g, '.')}@example.com`,
-            siteAddress: val.siteAddress,
-            coordinates: this.selectedSiteCoordinates(),
-            accessInstructions: val.accessInstructions || 'Standard site access'
-          },
-          scheduledDate: val.scheduledDate,
-          estimatedHours: val.estimatedHours,
-          hardwareChecklist: [
-            { id: 'step_1', label: 'Verify rough opening plumb, square & level tolerance (±1.5mm)', required: true, completed: false },
-            { id: 'step_2', label: 'Mount FritsJurgens / pivot floor plate with structural anchors', required: true, completed: false },
-            { id: 'step_3', label: 'Fit top ceiling pivot box with structural timber blocking', required: true, completed: false },
-            { id: 'step_4', label: 'Hang architectural door slab and tune 3-axis alignment', required: true, completed: false },
-            { id: 'step_5', label: 'Install multi-point magnetic mortise lockset & smart cylinder', required: true, completed: false },
-            { id: 'step_6', label: 'Calibrate closing dampening speed & 90-degree hold-open pressure', required: true, completed: false },
-            { id: 'step_7', label: 'Fit perimeter acoustic brush seals & drop-down draught excluder', required: true, completed: false }
-          ],
-          financials: {
-            doorPrice: 0,
-            installationFee,
-            laborCost,
-            bonusAmount: 220,
-            bonusStatus: 'pending',
-            depositPaid: true,
-            balancePaid: true
-          }
-        });
-
-        this.alert.success(
-          'Installation Booked!',
-          `Job #${createdJob.id} booked for ${val.clientName} (₵${totalInstallAndLabor.toLocaleString()} Installation Fee). Routed to Operations Manager for team assignment.`
-        );
-        this.closed.emit();
-      }
+  handleCreateJob() {
+    if (this.jobForm.invalid || this.selectedDoors().length === 0) {
+      this.jobForm.markAllAsTouched();
+      this.alert.toastWarning('Incomplete Job Details', 'Please select at least one door and complete the client details.');
+      return;
     }
+    if (this.selectedDoors().some(d => !d.catalogDoorId && d.doorModel === 'Select a door model')) {
+      this.alert.toastWarning('Door Not Selected', 'Please select a door model from the Preset Model Template dropdown.');
+      return;
+    }
+
+    const val = this.jobForm.getRawValue();
+    const doors = this.selectedDoors();
+    const primaryDoor = doors[0];
+
+    // Summary title reflecting multiple door count
+    const doorSummary = doors.length === 1
+      ? primaryDoor.doorModel
+      : `${doors.length} Doors (${doors.map(d => `${d.quantity > 1 ? d.quantity + 'x ' : ''}${d.doorModel.split(' ')[0]}`).join(', ')})`;
+
+    const installationFee = Number(val.installationFee) || 0;
+    const laborCost = 0;
+    const totalInstallAndLabor = installationFee;
+    const now = new Date().toISOString();
+    const receiptRef = `SHP-REC-${Math.floor(10000 + Math.random() * 90000)}`;
+
+    const createdJob = this.store.createJob({
+      title: `${doorSummary} Installation - ${val.clientName}`,
+      doorCategory: primaryDoor.doorCategory,
+      doorModel: doors.map(d => `${d.quantity > 1 ? d.quantity + '× ' : ''}${d.doorModel}`).join('; '),
+      doors: doors.map(d => ({
+        id: d.id,
+        doorModel: d.doorModel,
+        doorCategory: d.doorCategory,
+        dimensions: d.dimensions,
+        finish: d.finish,
+        hardwareSpecs: d.hardwareSpecs,
+        lockModel: d.lockModel,
+        unitPrice: d.unitPrice,
+        quantity: d.quantity,
+        catalogDoorId: d.catalogDoorId,
+        paymentMethod: (d.paymentMethod || 'momo') as ShopPaymentMethod,
+        paymentAmount: this.getDoorPaymentAmount(d),
+        paymentReference: d.paymentReference || undefined
+      })),
+      dimensions: primaryDoor.dimensions,
+      finish: primaryDoor.finish,
+      hardwareSpecs: primaryDoor.hardwareSpecs,
+      lockModel: primaryDoor.lockModel,
+      shopBranch: val.shopBranch || this.store.shopLocation().shopName,
+      status: 'booked_at_shop',
+      assignedInstallerId: null,
+      assignedInstallerName: null,
+      assignedInstallerIds: [],
+      assignedInstallerNames: [],
+      assignedInstallers: [],
+      installerAssignmentStatus: 'pending',
+      installerAutoAccepted: false,
+      shopBooking: {
+        bookedByShopManager: `${this.store.currentUser().name} (${this.store.currentUser().email})`,
+        shopBranch: val.shopBranch || this.store.shopLocation().shopName,
+        bookingTimestamp: now,
+        lockModelRequested: primaryDoor.lockModel || 'Doormaster Smart Lock Handle F35 (Biometric & RFID)',
+        amountPaidAtShop: this.totalAccumulatedPayment(),
+        paymentMethod: (doors[0]?.paymentMethod || val.paymentMethod || 'momo') as ShopPaymentMethod,
+        paymentMethods: this.accumulatedDoorPayments().map(g => g.method),
+        paymentSplits: doors.map((d, idx) => ({
+          id: `door_pay_${d.id || idx}`,
+          method: (d.paymentMethod || 'momo') as ShopPaymentMethod,
+          amount: this.getDoorPaymentAmount(d),
+          reference: d.paymentReference || undefined,
+          note: `${d.quantity > 1 ? d.quantity + '× ' : ''}${d.doorModel}`
+        })),
+        receiptNumber: receiptRef,
+        paymentStatus: 'paid_in_full',
+        accountantVerified: false
+      },
+      client: {
+        id: `cli_${Date.now()}`,
+        name: val.clientName,
+        phone: val.clientPhone,
+        email: val.clientEmail || `${val.clientName.toLowerCase().replace(/[^a-z0-9]/g, '.')}@example.com`,
+        siteAddress: val.siteAddress,
+        coordinates: this.selectedSiteCoordinates(),
+        accessInstructions: val.accessInstructions || 'Standard site access'
+      },
+      scheduledDate: val.scheduledDate,
+      estimatedHours: val.estimatedHours,
+      hardwareChecklist: [
+        { id: 'step_1', label: 'Verify rough opening plumb, square & level tolerance (±1.5mm)', required: true, completed: false },
+        { id: 'step_2', label: 'Mount FritsJurgens / pivot floor plate with structural anchors', required: true, completed: false },
+        { id: 'step_3', label: 'Fit top ceiling pivot box with structural timber blocking', required: true, completed: false },
+        { id: 'step_4', label: 'Hang architectural door slab and tune 3-axis alignment', required: true, completed: false },
+        { id: 'step_5', label: 'Install multi-point magnetic mortise lockset & smart cylinder', required: true, completed: false },
+        { id: 'step_6', label: 'Calibrate closing dampening speed & 90-degree hold-open pressure', required: true, completed: false },
+        { id: 'step_7', label: 'Fit perimeter acoustic brush seals & drop-down draught excluder', required: true, completed: false }
+      ],
+      financials: {
+        doorPrice: 0,
+        installationFee,
+        laborCost,
+        bonusAmount: 220,
+        bonusStatus: 'pending',
+        depositPaid: true,
+        balancePaid: true
+      }
+    });
+
+    this.alert.success(
+      'Installation Booked!',
+      `Job #${createdJob.id} booked for ${val.clientName} (₵${totalInstallAndLabor.toLocaleString()} Installation Fee). Routed to Operations Manager for team assignment.`
+    );
+    this.closed.emit();
+  }
+}

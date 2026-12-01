@@ -10,12 +10,13 @@
     "prisma:push": "prisma db push"
   },
   "dependencies": {
-    "@prisma/client": "^6.19.3",
+    "@prisma/adapter-mariadb": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "cors": "^2.8.5",
     "dotenv": "^18.0.9",
     "express": "^5.1.0",
     "jsdom": "^27.0.0",
     "mysql2": "^3.24.6",
-    "prisma": "^6.19.3"
+    "prisma": "^7.10.1"
   }
 }

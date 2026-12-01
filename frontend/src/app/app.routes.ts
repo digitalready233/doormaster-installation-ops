@@ -14,6 +14,7 @@ import { Settings } from './views/settings/settings';
 import { Profile } from './views/profile/profile';
 import { Work } from './views/work/work';
 import { MessagesView } from './views/messages/messages';
+import { CustomerVerifyView } from './views/customer-verify/customer-verify';
 import { authGuard, guestGuard } from './guards/auth.guard';
 
 export const routes: Routes = [
@@ -38,6 +39,11 @@ export const routes: Routes = [
     component: SignUp,
     canActivate: [guestGuard],
     title: 'Create Account - DoorMaster Operations Hub'
+  },
+  {
+    path: 'verify/:jobId/:token',
+    component: CustomerVerifyView,
+    title: 'Customer Verification Archival Certificate - DoorMaster'
   },
   {
     path: '',

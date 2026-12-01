@@ -173,16 +173,13 @@ import { PhoneInputComponent } from '../phone-input/phone-input';
           @if (activeTab() === 'gateway') {
             <form [formGroup]="gatewayForm" (ngSubmit)="saveGateway()" class="space-y-4">
               <div>
-                <label for="gatewayProviderSelect" class="block font-bold text-slate-700 dark:text-slate-300 mb-1">Select Active SMS Gateway Provider *</label>
+                <label for="gatewayProviderSelect" class="block font-bold text-slate-700 dark:text-slate-300 mb-1">Active SMS Gateway Provider *</label>
                 <select 
                   id="gatewayProviderSelect"
                   formControlName="provider"
                   class="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold"
                 >
-                  <option value="simulator">Built-in Interactive Ghana Telco SMS Simulator (Recommended for Testing)</option>
-                  <option value="arkesel">Arkesel SMS Gateway (Ghana / Africa Telco Direct)</option>
-                  <option value="hubtel">Hubtel Programmable SMS Gateway (Ghana Direct)</option>
-                  <option value="twilio">Twilio Global Programmable SMS</option>
+                  <option value="arkesel">Arkesel SMS Gateway (Ghana / Africa Telco Direct — API v2)</option>
                 </select>
               </div>
 
@@ -201,13 +198,24 @@ import { PhoneInputComponent } from '../phone-input/phone-input';
 
                 <div>
                   <label for="apiKeyInput" class="block font-bold text-slate-700 dark:text-slate-300 mb-1">API Key / Token</label>
-                  <input 
-                    id="apiKeyInput"
-                    type="password" 
-                    formControlName="apiKey"
-                    class="w-full px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
-                    placeholder="e.g. ark_live_994827163"
-                  />
+                  <div class="relative">
+                    <input 
+                      id="apiKeyInput"
+                      [type]="showApiKey() ? 'text' : 'password'" 
+                      formControlName="apiKey"
+                      class="w-full pl-3 pr-9 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
+                      placeholder="e.g. ark_live_994827163"
+                    />
+                    <button
+                      type="button"
+                      (click)="showApiKey.update(v => !v)"
+                      class="absolute inset-y-0 right-0 px-2.5 flex items-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors cursor-pointer"
+                      [title]="showApiKey() ? 'Hide API Key / Token' : 'Show API Key / Token'"
+                      [attr.aria-label]="showApiKey() ? 'Hide API Key / Token' : 'Show API Key / Token'"
+                    >
+                      <mat-icon class="!text-base !w-4 !h-4">{{ showApiKey() ? 'visibility_off' : 'visibility' }}</mat-icon>
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -225,13 +233,24 @@ import { PhoneInputComponent } from '../phone-input/phone-input';
                   </div>
                   <div>
                     <label for="hubtelSecretInput" class="block font-bold text-slate-700 dark:text-slate-300 mb-1">Hubtel Client Secret</label>
-                    <input 
-                      id="hubtelSecretInput"
-                      type="password" 
-                      formControlName="hubtelClientSecret"
-                      class="w-full px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 font-mono"
-                      placeholder="••••••••••••"
-                    />
+                    <div class="relative">
+                      <input 
+                        id="hubtelSecretInput"
+                        [type]="showHubtelSecret() ? 'text' : 'password'" 
+                        formControlName="hubtelClientSecret"
+                        class="w-full pl-3 pr-9 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 font-mono"
+                        placeholder="••••••••••••"
+                      />
+                      <button
+                        type="button"
+                        (click)="showHubtelSecret.update(v => !v)"
+                        class="absolute inset-y-0 right-0 px-2.5 flex items-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors cursor-pointer"
+                        [title]="showHubtelSecret() ? 'Hide Client Secret' : 'Show Client Secret'"
+                        [attr.aria-label]="showHubtelSecret() ? 'Hide Client Secret' : 'Show Client Secret'"
+                      >
+                        <mat-icon class="!text-base !w-4 !h-4">{{ showHubtelSecret() ? 'visibility_off' : 'visibility' }}</mat-icon>
+                      </button>
+                    </div>
                   </div>
                 </div>
               }
@@ -250,13 +269,24 @@ import { PhoneInputComponent } from '../phone-input/phone-input';
                   </div>
                   <div>
                     <label for="twilioTokenInput" class="block font-bold text-slate-700 dark:text-slate-300 mb-1">Twilio Auth Token</label>
-                    <input 
-                      id="twilioTokenInput"
-                      type="password" 
-                      formControlName="twilioAuthToken"
-                      class="w-full px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 font-mono"
-                      placeholder="••••••••••••"
-                    />
+                    <div class="relative">
+                      <input 
+                        id="twilioTokenInput"
+                        [type]="showTwilioToken() ? 'text' : 'password'" 
+                        formControlName="twilioAuthToken"
+                        class="w-full pl-3 pr-9 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 font-mono"
+                        placeholder="••••••••••••"
+                      />
+                      <button
+                        type="button"
+                        (click)="showTwilioToken.update(v => !v)"
+                        class="absolute inset-y-0 right-0 px-2.5 flex items-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors cursor-pointer"
+                        [title]="showTwilioToken() ? 'Hide Auth Token' : 'Show Auth Token'"
+                        [attr.aria-label]="showTwilioToken() ? 'Hide Auth Token' : 'Show Auth Token'"
+                      >
+                        <mat-icon class="!text-base !w-4 !h-4">{{ showTwilioToken() ? 'visibility_off' : 'visibility' }}</mat-icon>
+                      </button>
+                    </div>
                   </div>
                 </div>
               }
@@ -350,6 +380,9 @@ export class ProfileSmsSettingsModal {
   readonly closed = output<void>();
 
   readonly activeTab = signal<'phones' | 'gateway' | 'inbox'>('phones');
+  readonly showApiKey = signal<boolean>(false);
+  readonly showHubtelSecret = signal<boolean>(false);
+  readonly showTwilioToken = signal<boolean>(false);
 
   readonly phonesForm = new FormGroup({
     manager: new FormControl<string>(this.store.userPhones().manager, { nonNullable: true, validators: [Validators.required] }),
@@ -388,24 +421,29 @@ export class ProfileSmsSettingsModal {
     }
     const val = this.gatewayForm.getRawValue();
     this.store.updateSmsGatewayConfig({
-      provider: val.provider,
+      provider: 'arkesel',
       senderId: val.senderId,
       apiKey: val.apiKey,
-      hubtelClientId: val.hubtelClientId,
-      hubtelClientSecret: val.hubtelClientSecret,
-      twilioAccountSid: val.twilioAccountSid,
-      twilioAuthToken: val.twilioAuthToken,
       simulationMode: val.simulationMode
     });
-    this.alert.toastSuccess('Gateway Saved', `SMS gateway updated to ${val.provider.toUpperCase()} (${val.senderId}).`);
+    this.alert.toastSuccess('Gateway Saved', `Arkesel SMS gateway updated (${val.senderId}).`);
     this.closed.emit();
   }
 
-  sendTestSms() {
+  async sendTestSms() {
     const role = this.store.currentRole();
     const phones = this.store.userPhones();
     const phone = (phones as unknown as Record<string, string>)[role] || phones.manager;
-    this.store.sendTestSmsPing(phone, `DoorMaster Automated SMS Gateway: Verification test ping for ${role} successful. 200 OK.`);
-    this.alert.toastSuccess('Test SMS Sent', `Verification SMS dispatched to ${phone}.`);
+    const val = this.gatewayForm.getRawValue();
+    const result = await this.store.sendTestSmsPing(
+      phone,
+      `DoorMaster Automated SMS Gateway: Verification test ping for ${role} successful.`,
+      { provider: 'arkesel', senderId: val.senderId, apiKey: val.apiKey, simulationMode: val.simulationMode }
+    );
+    if (result.success) {
+      this.alert.toastSuccess('Test SMS Sent', result.message);
+    } else {
+      this.alert.error('Arkesel SMS Failed', result.message);
+    }
   }
 }

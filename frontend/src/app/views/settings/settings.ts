@@ -611,21 +611,18 @@ export type SettingsTab = 'shop' | 'phones' | 'gateway' | 'inbox' | 'theme';
               <span>SMS Gateway Credentials & Provider Settings</span>
             </h2>
             <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Connect Hubtel, Arkesel, or Twilio API keys to send real telco SMS messages to installers and homeowners across Ghana.
+              Connect your Arkesel SMS API v2 credentials to send real telco SMS messages to installers and homeowners across Ghana.
             </p>
           </div>
 
           <form [formGroup]="gatewayForm" (ngSubmit)="saveGateway()" class="space-y-5 text-xs">
             <div class="space-y-1">
-              <label class="block font-bold text-slate-700 dark:text-slate-300">Select Active SMS Gateway Provider *</label>
+              <label class="block font-bold text-slate-700 dark:text-slate-300">Active SMS Gateway Provider *</label>
               <select 
                 formControlName="provider"
                 class="w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold"
               >
-                <option value="simulator">Built-in Interactive Ghana Telco SMS Simulator (Recommended for Testing)</option>
-                <option value="arkesel">Arkesel SMS Gateway (Ghana / Africa Telco Direct)</option>
-                <option value="hubtel">Hubtel Programmable SMS Gateway (Ghana Direct)</option>
-                <option value="twilio">Twilio Global Programmable SMS</option>
+                <option value="arkesel">Arkesel SMS Gateway (Ghana / Africa Telco Direct — API v2)</option>
               </select>
             </div>
 
@@ -643,60 +640,25 @@ export type SettingsTab = 'shop' | 'phones' | 'gateway' | 'inbox' | 'theme';
 
               <div class="space-y-1">
                 <label class="block font-bold text-slate-700 dark:text-slate-300">API Key / Token</label>
-                <input 
-                  type="password" 
-                  formControlName="apiKey"
-                  class="w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
-                  placeholder="e.g. ark_live_994827163"
-                />
+                <div class="relative">
+                  <input 
+                    [type]="showApiKey() ? 'text' : 'password'" 
+                    formControlName="apiKey"
+                    class="w-full pl-3.5 pr-10 py-2.5 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
+                    placeholder="e.g. ark_live_994827163"
+                  />
+                  <button
+                    type="button"
+                    (click)="showApiKey.update(v => !v)"
+                    class="absolute inset-y-0 right-0 px-3 flex items-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors cursor-pointer"
+                    [title]="showApiKey() ? 'Hide API Key / Token' : 'Show API Key / Token'"
+                    [attr.aria-label]="showApiKey() ? 'Hide API Key / Token' : 'Show API Key / Token'"
+                  >
+                    <mat-icon class="!text-base !w-4 !h-4">{{ showApiKey() ? 'visibility_off' : 'visibility' }}</mat-icon>
+                  </button>
+                </div>
               </div>
             </div>
-
-            @if (gatewayForm.get('provider')?.value === 'hubtel') {
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 dark:bg-slate-800/60 p-4 rounded-xl border border-slate-200 dark:border-slate-700">
-                <div class="space-y-1">
-                  <label class="block font-bold text-slate-700 dark:text-slate-300">Hubtel Client ID</label>
-                  <input 
-                    type="text" 
-                    formControlName="hubtelClientId"
-                    class="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 font-mono"
-                    placeholder="e.g. hbt_cli_88192"
-                  />
-                </div>
-                <div class="space-y-1">
-                  <label class="block font-bold text-slate-700 dark:text-slate-300">Hubtel Client Secret</label>
-                  <input 
-                    type="password" 
-                    formControlName="hubtelClientSecret"
-                    class="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 font-mono"
-                    placeholder="••••••••••••"
-                  />
-                </div>
-              </div>
-            }
-
-            @if (gatewayForm.get('provider')?.value === 'twilio') {
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 dark:bg-slate-800/60 p-4 rounded-xl border border-slate-200 dark:border-slate-700">
-                <div class="space-y-1">
-                  <label class="block font-bold text-slate-700 dark:text-slate-300">Twilio Account SID</label>
-                  <input 
-                    type="text" 
-                    formControlName="twilioAccountSid"
-                    class="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 font-mono"
-                    placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-                  />
-                </div>
-                <div class="space-y-1">
-                  <label class="block font-bold text-slate-700 dark:text-slate-300">Twilio Auth Token</label>
-                  <input 
-                    type="password" 
-                    formControlName="twilioAuthToken"
-                    class="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 font-mono"
-                    placeholder="••••••••••••"
-                  />
-                </div>
-              </div>
-            }
 
             <div class="flex items-center gap-2 pt-2">
               <input 
@@ -706,7 +668,7 @@ export type SettingsTab = 'shop' | 'phones' | 'gateway' | 'inbox' | 'theme';
                 class="rounded text-cyan-600 focus:ring-cyan-500"
               />
               <label for="simModeCheckPage" class="font-medium text-slate-700 dark:text-slate-300">
-                Enable In-App Telco Simulator (records SMS telemetry in live audit inbox)
+                Enable Arkesel Sandbox Mode (validates API v2 request without deducting live SMS credits)
               </label>
             </div>
 
@@ -727,10 +689,11 @@ export type SettingsTab = 'shop' | 'phones' | 'gateway' | 'inbox' | 'theme';
                 <button 
                   type="button" 
                   (click)="sendTestSms()"
-                  class="px-4 py-2 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                  [disabled]="isSendingTestSms()"
+                  class="px-4 py-2 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 rounded-xl font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
                 >
-                  <mat-icon class="!text-sm text-amber-500">send</mat-icon>
-                  <span>Send Test SMS Ping</span>
+                  <mat-icon class="!text-sm text-amber-500">{{ isSendingTestSms() ? 'sync' : 'send' }}</mat-icon>
+                  <span>{{ isSendingTestSms() ? 'Sending...' : 'Send Test SMS Ping' }}</span>
                 </button>
               </div>
 
@@ -766,14 +729,29 @@ export type SettingsTab = 'shop' | 'phones' | 'gateway' | 'inbox' | 'theme';
               </p>
             </div>
 
-            <button 
-              type="button" 
-              (click)="sendTestSms()"
-              class="px-3.5 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1.5 cursor-pointer"
-            >
-              <mat-icon class="!text-sm text-cyan-600">send</mat-icon>
-              <span>Test SMS Ping</span>
-            </button>
+            <div class="flex items-center gap-2 shrink-0">
+              @if (store.roleSmsLogs().length > 0) {
+                <button
+                  type="button"
+                  (click)="clearAllSmsLogs()"
+                  class="px-3.5 py-1.5 border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 rounded-xl text-xs font-bold text-rose-700 dark:text-rose-300 flex items-center gap-1.5 cursor-pointer transition-colors"
+                  title="Clear all visible SMS logs"
+                >
+                  <mat-icon class="!text-sm">delete_sweep</mat-icon>
+                  <span>Clear All</span>
+                </button>
+              }
+
+              <button 
+                type="button" 
+                (click)="sendTestSms()"
+                [disabled]="isSendingTestSms()"
+                class="px-3.5 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+              >
+                <mat-icon class="!text-sm text-cyan-600">{{ isSendingTestSms() ? 'sync' : 'send' }}</mat-icon>
+                <span>{{ isSendingTestSms() ? 'Sending...' : 'Test SMS Ping' }}</span>
+              </button>
+            </div>
           </div>
 
           @if (store.roleSmsLogs().length === 0) {
@@ -793,7 +771,18 @@ export type SettingsTab = 'shop' | 'phones' | 'gateway' | 'inbox' | 'theme';
                       </span>
                       <span class="text-slate-400">{{ sms.recipientPhone }}</span>
                     </div>
-                    <span class="text-slate-400">{{ sms.timestamp | slice:0:19 }}</span>
+                    <div class="flex items-center gap-2">
+                      <span class="text-slate-400">{{ sms.timestamp | slice:0:19 }}</span>
+                      <button
+                        type="button"
+                        (click)="deleteSmsLog(sms.id)"
+                        class="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer"
+                        title="Remove this SMS log"
+                        aria-label="Remove SMS log"
+                      >
+                        <mat-icon class="!text-sm !w-4 !h-4">delete_outline</mat-icon>
+                      </button>
+                    </div>
                   </div>
 
                   <p class="text-xs text-slate-800 dark:text-slate-200 font-sans leading-relaxed bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
@@ -802,9 +791,20 @@ export type SettingsTab = 'shop' | 'phones' | 'gateway' | 'inbox' | 'theme';
 
                   <div class="flex items-center justify-between text-[11px] pt-1 text-slate-400 font-sans">
                     <span>Trigger Event: <strong class="text-slate-700 dark:text-slate-300 font-mono">{{ sms.triggerEvent }}</strong></span>
-                    <span class="text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1 font-mono">
-                      <mat-icon class="!text-sm">done_all</mat-icon>
-                      <span>Delivered</span>
+                    <span
+                      class="font-bold flex items-center gap-1 font-mono"
+                      [class]="sms.status === 'failed'
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : (sms.status === 'simulated'
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-emerald-600 dark:text-emerald-400')"
+                    >
+                      <mat-icon class="!text-sm">
+                        {{ sms.status === 'failed' ? 'error_outline' : (sms.status === 'simulated' ? 'science' : 'done_all') }}
+                      </mat-icon>
+                      <span>
+                        {{ sms.status === 'failed' ? 'Failed' : (sms.status === 'simulated' ? 'Sandbox' : 'Sent') }}
+                      </span>
                     </span>
                   </div>
                 </div>
@@ -887,6 +887,8 @@ export class Settings {
   readonly activeTab = signal<SettingsTab>('shop');
   readonly isSavingShopLocation = signal<boolean>(false);
   readonly feedbackMessage = signal<string | null>(null);
+  readonly showApiKey = signal<boolean>(false);
+  readonly isSendingTestSms = signal<boolean>(false);
 
   // Shop Location Form
   readonly shopLocationForm = new FormGroup({
@@ -1097,41 +1099,90 @@ export class Settings {
       return;
     }
     const val = this.gatewayForm.getRawValue();
+    const savedTestPhone = (this.testSmsPhone() || '').trim();
     this.store.updateSmsGatewayConfig({
-      provider: val.provider,
+      provider: 'arkesel',
       senderId: val.senderId,
       apiKey: val.apiKey,
-      hubtelClientId: val.hubtelClientId,
-      hubtelClientSecret: val.hubtelClientSecret,
-      twilioAccountSid: val.twilioAccountSid,
-      twilioAuthToken: val.twilioAuthToken,
+      testRecipientPhone: savedTestPhone,
       simulationMode: val.simulationMode
     });
-    this.feedbackMessage.set(`SMS Gateway configured for provider "${val.provider.toUpperCase()}".`);
-    this.alert.success('Your work has been saved', `Gateway set to provider ${val.provider.toUpperCase()} with Sender ID "${val.senderId}".`);
+    this.feedbackMessage.set(`Arkesel SMS Gateway saved (Sender ID "${val.senderId}").`);
+    this.alert.success('Your work has been saved', `Arkesel SMS Gateway configured with Sender ID "${val.senderId}".`);
   }
 
   readonly testSmsPhone = signal<string>(
-    this.store.currentUser().phone || this.store.userPhones().manager || '+233 24 100 0001'
+    this.store.smsGatewayConfig().testRecipientPhone
+      || this.store.currentUser().phone
+      || this.store.userPhones().manager
+      || '+233 24 100 0001'
   );
 
-  sendTestSms() {
+  async sendTestSms() {
+    if (this.isSendingTestSms()) return;
     const role = this.store.currentRole();
     const phones = this.store.userPhones();
     const enteredPhone = (this.testSmsPhone() || '').trim();
+    const val = this.gatewayForm.getRawValue();
+
+    let phone = enteredPhone;
+    let message = `DoorMaster Automated SMS Gateway: Verification test ping for ${role} successful.`;
+
     if (role === 'shop_manager') {
       const ownBranch = this.store.managerBranch();
-      const phone = enteredPhone || this.store.currentUser().phone || ownBranch?.phone?.split('/')[0]?.trim() || phones.shop_manager;
+      phone = enteredPhone || this.store.currentUser().phone || ownBranch?.phone?.split('/')[0]?.trim() || phones.shop_manager;
       const shopLabel = ownBranch?.shopName || 'Shop Branch';
-      this.store.sendTestSmsPing(phone, `DoorMaster Automated SMS Gateway: Verification test ping for ${shopLabel} (${ownBranch?.branchCode || role}) successful. 200 OK.`);
-      this.feedbackMessage.set(`Test SMS ping dispatched to ${phone}. Check the My Shop SMS Logs tab.`);
-      this.alert.toastSuccess('Test SMS Dispatched', `Verification test SMS dispatched to ${phone}.`);
+      message = `DoorMaster Automated SMS Gateway: Verification test ping for ${shopLabel} (${ownBranch?.branchCode || role}) successful.`;
+    } else {
+      phone = enteredPhone || (phones as unknown as Record<string, string>)[role] || phones.manager;
+    }
+
+    if (!phone) {
+      this.alert.toastWarning('Recipient Required', 'Please enter a valid Test SMS Recipient Phone number.');
       return;
     }
-    const phone = enteredPhone || (phones as unknown as Record<string, string>)[role] || phones.manager;
-    this.store.sendTestSmsPing(phone, `DoorMaster Automated SMS Gateway: Verification test ping for ${role} successful. 200 OK.`);
-    this.feedbackMessage.set(`Test SMS ping dispatched to ${phone}. Check the Live SMS Logs tab.`);
-    this.alert.toastSuccess('Test SMS Dispatched', `Verification test SMS dispatched to ${phone}. Check Live SMS Logs tab.`);
+
+    this.store.updateSmsGatewayConfig({ testRecipientPhone: phone });
+    this.isSendingTestSms.set(true);
+    try {
+      const result = await this.store.sendTestSmsPing(phone, message, {
+        provider: 'arkesel',
+        senderId: val.senderId,
+        apiKey: val.apiKey,
+        simulationMode: val.simulationMode
+      });
+      this.feedbackMessage.set(result.message);
+      if (result.success) {
+        this.alert.toastSuccess('Test SMS Sent', result.message);
+      } else {
+        this.alert.error('Arkesel SMS Failed', result.message);
+      }
+    } finally {
+      this.isSendingTestSms.set(false);
+    }
+  }
+
+  async deleteSmsLog(id: string) {
+    await this.store.deleteSmsLog(id);
+    this.alert.toastSuccess('Log Cleared', 'SMS log entry removed.');
+  }
+
+  async clearAllSmsLogs() {
+    const visibleLogs = this.store.roleSmsLogs();
+    if (visibleLogs.length === 0) return;
+    const confirmed = await this.alert.confirm(
+      'Clear All SMS Logs?',
+      `This will permanently remove ${visibleLogs.length} SMS log entr${visibleLogs.length === 1 ? 'y' : 'ies'}.`,
+      'Yes, Clear All',
+      'Cancel',
+      true
+    );
+    if (!confirmed) return;
+
+    const isShopScoped = this.store.currentRole() === 'shop_manager';
+    await this.store.clearSmsLogs(isShopScoped ? visibleLogs.map(l => l.id) : undefined);
+    this.feedbackMessage.set('All SMS logs cleared.');
+    this.alert.toastSuccess('SMS Logs Cleared', 'Live SMS logs have been cleared.');
   }
 
   setLightMode() {
