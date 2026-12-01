@@ -1336,6 +1336,7 @@ app.post('/api/sms/send', requireActiveUser, async (req, res) => {
  * ============================================================================
  */
 app.get('/api/notifications', requireActiveUser, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   try {
     const role = req.query['role'] as string | undefined;
     const userId = req.query['userId'] as string | undefined;

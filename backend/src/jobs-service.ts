@@ -1308,21 +1308,41 @@ function normalizeRoleNotificationFields<
 
 export async function getNotificationsFromDb(role?: string, userId?: string): Promise<DbNotification[]> {
   try {
-    const where: Prisma.NotificationWhereInput = {};
-    if (role && role !== 'all') {
-      where.OR = [
-        { recipientRole: role },
-        { recipientRole: 'all' }
-      ];
+    const andConditions: Prisma.NotificationWhereInput[] = [];
+    const normalizedRole = (role || '').trim();
+
+    if (normalizedRole && normalizedRole !== 'all') {
+      if (normalizedRole === 'admin') {
+        andConditions.push({
+          recipientRole: { in: ['admin', 'manager', 'all'] }
+        });
+      } else {
+        andConditions.push({
+          OR: [
+            { recipientRole: normalizedRole },
+            { recipientRole: 'all' }
+          ]
+        });
+      }
     }
-    if (userId) {
-      where.recipientUserId = userId;
+
+    const normalizedUserId = (userId || '').trim();
+    if (normalizedUserId) {
+      andConditions.push({
+        OR: [
+          { recipientUserId: normalizedUserId },
+          { recipientUserId: null }
+        ]
+      });
     }
+
+    const where: Prisma.NotificationWhereInput =
+      andConditions.length > 0 ? { AND: andConditions } : {};
 
     const rows = await prisma.notification.findMany({
       where,
       orderBy: { createdAt: 'desc' },
-      take: 150
+      take: 300
     });
 
     const seenKeys = new Set<string>();
@@ -1353,7 +1373,7 @@ export async function getNotificationsFromDb(role?: string, userId?: string): Pr
       deduplicated.push(norm);
     }
 
-    return deduplicated.slice(0, 100);
+    return deduplicated.slice(0, 150);
   } catch (err) {
     console.error('[JobsService] Failed fetching notifications via Prisma:', err);
     return [];
@@ -1369,17 +1389,38 @@ export async function saveNotificationToDb(notif: Partial<DbNotification>): Prom
       message: notif.message || '',
       actionLabel: notif.actionLabel || null
     });
-    const jobId = notif.jobId || 'GENERAL';
-    const recipientUserId = notif.recipientUserId || null;
+    const rawJobId = String(notif.jobId || '').trim();
+    let resolvedJobId: string | null =
+      rawJobId && rawJobId.toUpperCase() !== 'GENERAL' ? rawJobId : null;
+    const recipientUserId = notif.recipientUserId ? String(notif.recipientUserId).trim() : null;
     const notifType = notif.type || 'job_assigned';
 
-    // Ensure uniqueness per recipient + job + event so installers never receive duplicate notifications
-    if (jobId !== 'GENERAL') {
+    // Ensure foreign-key integrity: verify jobId exists in installation_jobs (with a brief retry
+    // in case POST /api/notifications raced ahead of a concurrent POST /api/jobs insert).
+    if (resolvedJobId) {
+      let exists = await prisma.installationJob.findUnique({
+        where: { id: resolvedJobId },
+        select: { id: true }
+      });
+      if (!exists) {
+        await new Promise(resolve => setTimeout(resolve, 350));
+        exists = await prisma.installationJob.findUnique({
+          where: { id: resolvedJobId },
+          select: { id: true }
+        });
+      }
+      if (!exists) {
+        resolvedJobId = null;
+      }
+    }
+
+    // Ensure uniqueness per recipient + job + event so users never receive duplicate notifications
+    if (resolvedJobId) {
       await prisma.notification.deleteMany({
         where: {
           recipientRole: normalized.recipientRole,
           recipientUserId,
-          jobId,
+          jobId: resolvedJobId,
           OR: [
             { title: normalized.title },
             { type: notifType }
@@ -1396,7 +1437,7 @@ export async function saveNotificationToDb(notif: Partial<DbNotification>): Prom
         title: normalized.title,
         message: normalized.message,
         type: notifType,
-        jobId,
+        jobId: resolvedJobId,
         read: Boolean(notif.read),
         actionLabel: normalized.actionLabel
       }

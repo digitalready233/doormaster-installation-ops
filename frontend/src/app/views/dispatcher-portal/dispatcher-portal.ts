@@ -893,13 +893,16 @@ export class DispatcherPortal {
 
   // Dispatcher notifications filter
   readonly allDispatcherNotifications = computed(() => {
-    const activeDispId = this.store.currentDispatcherId();
+    if (this.store.currentRole() === 'dispatcher') {
+      return this.store.roleNotifications();
+    }
+    const myDispIds = this.store.resolveActiveDispatcherIds();
+    const myJobIds = new Set(this.store.dispatcherJobs().map(j => j.id));
     return this.store.notifications().filter(n => {
-      if (n.type === 'driver_accepted' || n.type === 'driver_rejected') {
-        if (!n.recipientUserId || !activeDispId || n.recipientUserId === activeDispId) return true;
-      }
-      if (n.recipientRole === 'dispatcher') {
-        if (!n.recipientUserId || !activeDispId || n.recipientUserId === activeDispId) return true;
+      if (n.recipientRole === 'all') return true;
+      if (n.recipientRole === 'dispatcher' || n.type === 'driver_accepted' || n.type === 'driver_rejected' || n.type === 'truck_assigned') {
+        if (!n.recipientUserId || myDispIds.size === 0 || myDispIds.has(n.recipientUserId)) return true;
+        if (n.jobId && myJobIds.has(n.jobId)) return true;
       }
       return false;
     });

@@ -1380,16 +1380,54 @@ export class InstallationStore {
     return this.dispatchers()[0] || undefined;
   });
 
+  resolveActiveDispatcherIds(): Set<string> {
+    const ids = new Set<string>();
+    const curUser = this.currentUser();
+    const explicitDispId = this.currentDispatcherId();
+    const disp = this.activeDispatcher();
+
+    if (curUser.role === 'dispatcher' && curUser.id) ids.add(curUser.id);
+    if (explicitDispId) ids.add(explicitDispId);
+    if (disp?.id) ids.add(disp.id);
+
+    const matchedDisp = this.dispatchers().find(d =>
+      (curUser.id && d.id === curUser.id) ||
+      (curUser.role === 'dispatcher' && curUser.email && d.email && d.email.toLowerCase() === curUser.email.toLowerCase()) ||
+      (curUser.role === 'dispatcher' && curUser.name && d.name.toLowerCase() === curUser.name.toLowerCase())
+    );
+    if (matchedDisp?.id) ids.add(matchedDisp.id);
+
+    if (ids.has('USR-DSP-01') || ids.has('disp_01')) {
+      ids.add('USR-DSP-01');
+      ids.add('disp_01');
+    }
+    return ids;
+  }
+
   readonly dispatcherJobs = computed(() => {
     const disp = this.activeDispatcher();
-    const dispId = this.currentDispatcherId() || disp?.id;
+    const myDispIds = this.resolveActiveDispatcherIds();
     const curUser = this.currentUser();
     const namePrefix = curUser?.name ? curUser.name.split(' ')[0].toLowerCase() : (disp?.name ? disp.name.split(' ')[0].toLowerCase() : '');
-    const matched = this.jobs().filter(j => 
-      (dispId && (j.dispatcherId === dispId || (j as any).assignedDriverId === dispId)) ||
-      (dispId === 'USR-DSP-01' && ((j as any).assignedDriverId === 'USR-DSP-01' || j.dispatcherId === 'USR-DSP-01')) ||
-      (namePrefix && ((j.dispatcherName && j.dispatcherName.toLowerCase().includes(namePrefix)) || ((j as any).assignedDriverName && (j as any).assignedDriverName.toLowerCase().includes(namePrefix))))
-    );
+    const matched = this.jobs().filter(j => {
+      const jobDispIds = [
+        j.dispatcherId,
+        (j as any).assignedDriverId,
+        j.logisticsTruck?.dispatcherId
+      ].filter((v): v is string => Boolean(v));
+      if (jobDispIds.some(id => myDispIds.has(id))) return true;
+
+      if (namePrefix) {
+        const names = [
+          j.dispatcherName,
+          (j as any).assignedDriverName,
+          j.logisticsTruck?.dispatcherName,
+          (j.logisticsTruck as any)?.driverName
+        ].filter((v): v is string => Boolean(v));
+        if (names.some(nm => nm.toLowerCase().includes(namePrefix))) return true;
+      }
+      return false;
+    });
     if (matched.length > 0) return matched;
     if (curUser?.role === 'dispatcher' && this.jobs().length > 0) {
       return this.jobs().filter(j => j.status === 'dispatched' || j.status === 'truck_assigned' || j.status === 'delivered_on_site' || j.status === 'accepted' || j.status === 'on_site').map(j => ({
@@ -1869,15 +1907,25 @@ export class InstallationStore {
 
   isJobAssignedToCurrentDriver(job: InstallationJob | undefined | null): boolean {
     if (!job) return false;
+    const myDispIds = this.resolveActiveDispatcherIds();
+    const jobDispIds = [
+      job.dispatcherId,
+      (job as any).assignedDriverId,
+      job.logisticsTruck?.dispatcherId
+    ].filter((v): v is string => Boolean(v));
+    if (jobDispIds.some(id => myDispIds.has(id))) return true;
+
     const curUser = this.currentUser();
     const disp = this.activeDispatcher();
-    const dispId = (curUser.role === 'dispatcher' && curUser.id) ? curUser.id : (this.currentDispatcherId() || disp?.id);
-    if (!dispId) return false;
-    if (job.dispatcherId === dispId || (job as any).assignedDriverId === dispId) return true;
-    if (job.logisticsTruck?.dispatcherId === dispId) return true;
     const namePrefix = curUser?.name ? curUser.name.split(' ')[0].toLowerCase() : (disp?.name ? disp.name.split(' ')[0].toLowerCase() : '');
-    if (namePrefix && ((job.dispatcherName && job.dispatcherName.toLowerCase().includes(namePrefix)) || ((job as any).assignedDriverName && (job as any).assignedDriverName.toLowerCase().includes(namePrefix)))) {
-      return true;
+    if (namePrefix) {
+      const names = [
+        job.dispatcherName,
+        (job as any).assignedDriverName,
+        job.logisticsTruck?.dispatcherName,
+        (job.logisticsTruck as any)?.driverName
+      ].filter((v): v is string => Boolean(v));
+      if (names.some(nm => nm.toLowerCase().includes(namePrefix))) return true;
     }
     return false;
   }
@@ -1920,60 +1968,104 @@ export class InstallationStore {
 
   private isNotificationVisibleToCurrentRole(n: NotificationItem): boolean {
     const role = this.currentRole();
+    const curUser = this.currentUser();
     const isRestrictedRole = ['client', 'installer', 'shop_manager'].includes(role);
     if (isRestrictedRole && n.type === 'bonus_awarded') return false;
+
+    if (n.recipientRole === 'all') {
+      return true;
+    }
+
+    if (role === 'admin') {
+      if (n.recipientRole !== 'admin' && n.recipientRole !== 'manager') return false;
+      if (n.recipientUserId && curUser.id && n.recipientUserId !== curUser.id && n.recipientRole === 'admin') {
+        return false;
+      }
+      return true;
+    }
 
     if (role === 'installer') {
       if (n.recipientRole !== 'installer') return false;
       const myIds = this.resolveActiveInstallerIds();
+      if (curUser.id) myIds.add(curUser.id);
       if (n.recipientUserId) {
-        return myIds.has(n.recipientUserId);
+        if (myIds.has(n.recipientUserId)) return true;
+        // Fallback: if recipientUserId used an alternate ID format, still match if the job is assigned to this installer
+        if (n.jobId && n.jobId !== 'GENERAL') {
+          const job = this.jobs().find(j => j.id === n.jobId);
+          return this.isJobAssignedToCurrentInstaller(job);
+        }
+        return false;
       }
       if (n.jobId && n.jobId !== 'GENERAL') {
         const job = this.jobs().find(j => j.id === n.jobId);
-        return this.isJobAssignedToCurrentInstaller(job);
+        return job ? this.isJobAssignedToCurrentInstaller(job) : true;
       }
-      return false;
+      return true;
     }
 
     if (role === 'dispatcher') {
       if (n.recipientRole !== 'dispatcher') return false;
-      const curUser = this.currentUser();
-      const dispId = (curUser.role === 'dispatcher' && curUser.id) ? curUser.id : this.currentDispatcherId();
-      if (n.recipientUserId && dispId) {
-        return n.recipientUserId === dispId;
+      const myDispIds = this.resolveActiveDispatcherIds();
+
+      if (n.recipientUserId && myDispIds.size > 0) {
+        if (myDispIds.has(n.recipientUserId)) return true;
+        if (n.jobId && n.jobId !== 'GENERAL') {
+          const job = this.jobs().find(j => j.id === n.jobId);
+          return this.isJobAssignedToCurrentDriver(job);
+        }
+        return false;
       }
       return true;
     }
 
     if (role === 'client') {
       if (n.recipientRole !== 'client') return false;
-      const cliId = this.currentClientId();
-      if (n.recipientUserId && cliId) {
-        return n.recipientUserId === cliId;
+      const myClientIds = new Set<string>();
+      if (curUser.id) myClientIds.add(curUser.id);
+      if (this.currentClientId()) myClientIds.add(this.currentClientId()!);
+      for (const j of this.clientJobs()) {
+        if (j.client?.id) myClientIds.add(j.client.id);
+      }
+
+      if (n.recipientUserId && myClientIds.size > 0) {
+        if (myClientIds.has(n.recipientUserId)) return true;
+        if (n.jobId && n.jobId !== 'GENERAL') {
+          return this.clientJobs().some(j => j.id === n.jobId);
+        }
+        return false;
       }
       return true;
     }
 
     if (role === 'shop_manager') {
       if (n.recipientRole !== 'shop_manager') return false;
-      const curUser = this.currentUser();
-      if (n.recipientUserId) {
+      if (n.recipientUserId && curUser.id) {
         return n.recipientUserId === curUser.id;
       }
+      const branch = this.managerBranch();
+      if (!branch) {
+        // Shop manager without a specific branch binding sees all shop_manager alerts
+        return true;
+      }
       if (n.jobId && n.jobId !== 'GENERAL') {
+        const job = this.jobs().find(j => j.id === n.jobId);
+        if (!job) return true;
+        if (job.createdByUserId && curUser.id && job.createdByUserId === curUser.id) return true;
         return this.branchJobIds().has(n.jobId);
       }
-      const branch = this.managerBranch();
-      if (!branch) return false;
       const msgBranch = this.findBranchByNameOrCode(n.message, null);
       if (msgBranch) {
         return String(msgBranch.id ?? msgBranch.branchCode) === String(branch.id ?? branch.branchCode);
       }
-      return false;
+      return true;
     }
 
-    return n.recipientRole === role || n.recipientRole === 'all';
+    if (n.recipientRole !== role) return false;
+    if (n.recipientUserId && curUser.id && n.recipientUserId !== curUser.id) {
+      return false;
+    }
+    return true;
   }
 
   private normalizeBranchLabel(value: string | undefined | null): string {
@@ -3639,9 +3731,11 @@ export class InstallationStore {
 
   async loadNotificationsFromBackend(): Promise<void> {
     try {
-      const res = await this.apiFetch('/api/notifications');
+      const role = this.currentRole();
+      const query = role ? `?role=${encodeURIComponent(role)}` : '';
+      const res = await this.apiFetch(`/api/notifications${query}`);
       if (res.ok) {
-        const responseData = await res.json()
+        const responseData = await res.json();
         if (responseData.success && Array.isArray(responseData.notifications)) {
           const mapped: NotificationItem[] = responseData.notifications.map((n: any) =>
             this.normalizeNotificationForShopManager({
@@ -3981,6 +4075,7 @@ export class InstallationStore {
 
   applyImpersonatedState(session: ImpersonationSession): void {
     this.currentRole.set(session.targetRole);
+    void this.loadNotificationsFromBackend();
 
     if (session.targetUser.phone) {
       this.userPhones.update(p => ({
@@ -4149,6 +4244,7 @@ export class InstallationStore {
     this.currentInstallerId.set(session.originalInstallerId ?? null);
     this.currentDispatcherId.set(session.originalDispatcherId ?? null);
     this.currentClientId.set(session.originalClientId ?? null);
+    void this.loadNotificationsFromBackend();
 
     if (session.originalUser.shopId || session.originalRole === 'shop_manager' || session.originalRole === 'dispatcher') {
       const matched = this.getUserAssignedBranch(session.originalUser);
@@ -6089,11 +6185,18 @@ export class InstallationStore {
       })
     ]);
 
+    const apiPayload = {
+      ...notification,
+      jobId: notification.jobId && notification.jobId !== 'GENERAL' ? notification.jobId : null
+    };
+
     this.apiFetch('/api/notifications', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(notification)
-    }).catch(err => console.warn('Notification sync warning:', err));
+      body: JSON.stringify(apiPayload)
+    })
+      .then(() => this.broadcastDataChanged('notifications'))
+      .catch(err => console.warn('Notification sync warning:', err));
 
     // Automatically send an Arkesel SMS alongside every in-app notification
     // to the target user(s)' actual phone number(s) (deduplicated per recipient/job).
